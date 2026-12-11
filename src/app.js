@@ -292,11 +292,12 @@ const standardMaterialFields = {
   date:'#date-field', number:'#number-field', type:'[data-field="type"]',
 };
 function detailValues() {
-  return Object.fromEntries($$('#guided-details input, #guided-details select')
+  return Object.fromEntries($$('#inventory-title, #guided-details input, #guided-details select')
     .map(input => [input.dataset.intakeField,input.value.trim()])
     .filter(([name,value]) => value || name==='Tipo' || name==='Distribución del teclado' || name==='Sistema de funcionamiento'));
 }
 function renderMaterialFields(saved = {}) {
+  $('#inventory-title').value = saved.Título ?? $('#inventory-title').value;
   const category = comboValue('category');
   const fields = materialFields(category);
   const machine=isTypewriter(category);
@@ -315,7 +316,7 @@ function renderMaterialFields(saved = {}) {
   }
   const extra = onlyMaterial || materialGroup(category)
     ? fields.filter(field => !Object.hasOwn(standardMaterialFields,field)) : [];
-  details.replaceChildren(...[...new Set([...extra,...Object.keys(saved)])].map((name,index) => {
+  details.replaceChildren(...[...new Set([...extra,...Object.keys(saved)])].filter(name => name !== 'Título').map((name,index) => {
     const machineLabels = {'País':'País de fabricación'};
     const label = element('label','',machine ? machineLabels[name] ?? name : name);
     const fixedSystem=machine&&name==='Sistema de funcionamiento';
