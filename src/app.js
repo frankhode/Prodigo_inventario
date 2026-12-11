@@ -9,6 +9,7 @@ import { createCropEditor, cropThumbnail, validCrop } from './photo-crop.js';
 import { orderedBatchImages } from './batch.js';
 import { mountBulkWorkflow } from './bulk-workflow.js';
 import { unlinkedBulkEntries } from './bulk-list.js';
+import { mountLabelScan } from './label-scan.js';
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 
 const $ = selector => document.querySelector(selector);
@@ -19,6 +20,7 @@ let db;
 const derivedRequest=new URLSearchParams(location.search).get('derived');
 let derivedPending=Boolean(window.opener&&/^[a-f0-9-]{36}$/.test(derivedRequest||''));
 let bulkWorkflow;
+let labelScan;
 let batch = null;
 let batchEditing = false;
 let referenceUrl = null;
@@ -105,6 +107,7 @@ $('#login-form').addEventListener('submit',async event => {
   finally { $('#login-submit').disabled = false; }
 });
 $('#logout').addEventListener('click',async () => {
+  labelScan?.close();
   try { await db.logout(); batch = null; renderBatchControls(); state.items = []; state.pendingBulk = []; state.terms = []; state.voids = []; state.user = null; $('#items').replaceChildren(); showAuth(); }
   catch (error) { toast(errorText(error)); }
 });
@@ -901,6 +904,15 @@ $('#export-backup').addEventListener('click',async () => {
 
 document.addEventListener('visibilitychange',() => { if (!document.hidden && !$('#app').hidden && !$('#editor').open) refresh(); });
 setInterval(() => { if (!document.hidden && !$('#app').hidden && !$('#editor').open) refresh(); },60000);
+labelScan=mountLabelScan({
+  getDb:()=>db,
+  getUser:()=>state.user,
+  onInventoryChanged:saved=>{
+    state.items=[...state.items.filter(item=>item.id!==saved.id),saved];
+    updateCategoryFilter();render();
+  },
+  notify:toast
+});
 bulkWorkflow=mountBulkWorkflow({
   getDb:()=>db,
   getUser:()=>state.user,

@@ -6,6 +6,25 @@ const config = {supabaseUrl:'https://fixture.example.test',publishableKey:'sb_pu
 const response = (body,status=200) => new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
 const example = {id:'22222222-2222-4222-8222-222222222222',code:'P000042',revision:4,label_confirmed_at:'2026-11-16T12:00:00Z'};
 
+test('busca la ficha actual por código exacto, sin depender de filtros ni datos en memoria',async t => {
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    calls.push({url:new URL(url),method:options.method});
+    return response([example]);
+  });
+  const db = connect(config);
+  assert.deepEqual(await db.itemByCode('P000042'),example);
+  assert.equal(calls[0].url.searchParams.get('code'),'eq.P000042');
+  assert.equal(calls[0].url.searchParams.get('select'),'*');
+  assert.equal(calls[0].method,'GET');
+  await assert.rejects(db.itemByCode('42'),/inválido/);
+  assert.equal(calls.length,1);
+});
+test('un código inexistente devuelve null sin crear ni modificar objetos',async t => {
+  t.mock.method(globalThis,'fetch',async () => response([]));
+  assert.equal(await connect(config).itemByCode('P999999'),null);
+});
+
 test('confirma la etiqueta por RPC con id, revisión y estado exactos',async t => {
   const calls = [];
   t.mock.method(globalThis,'fetch',async (url,options) => {
