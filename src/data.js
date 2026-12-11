@@ -228,6 +228,10 @@ export function connect(config) {
       // Solo se puede limpiar material temporal todavía no reservado.
       check(await client.storage.from('inventory-photos').remove(paths));
     },
+    async itemByCode(code) {
+      if (!/^P[0-9]{6}$/.test(code) || code === 'P000000') throw Error('Código de inventario inválido.');
+      return check(await client.from('inventory_items').select('*').eq('code',code).maybeSingle());
+    },
     async setLabel({id,revision,labeled}) {
       const result = await client.rpc('set_inventory_label',{p_id:id,p_revision:revision,p_labeled:labeled});
       if (result.error?.code === 'PGRST202') throw Error('El etiquetado todavía no está habilitado en Supabase. Aplicá la migración de etiquetado.');

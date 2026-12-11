@@ -18,6 +18,16 @@ Seis pasos: **foto y objeto → marca → modelo → fecha → tipo → destino 
 
 Cada objeto recibe un identificador permanente como **P000001**, asignado por una secuencia central de PostgreSQL. No depende de marca, clase ni destino. Admite hasta P999999; puede haber saltos por operaciones fallidas, pero no se repiten números. El UUID interno permite reintentar un alta cuya respuesta se perdió sin duplicarla.
 
+## Confirmar etiquetas con el código de barras
+
+En el resumen del inventario, **Escanear etiqueta** abre la cámara trasera. Al detectar un código completo como `P001294`, detiene la cámara y consulta la ficha actual por su identificador exacto. Muestra foto, objeto, marca, modelo, fecha, serie o numeración original y destino, según los datos disponibles.
+
+Solo **Sí, confirmar etiqueta pegada** registra la colocación. **Escanear otra etiqueta** permite continuar sin confirmar la ficha mostrada. Las etiquetas ya confirmadas muestran su fecha y no se vuelven a registrar. También se puede ingresar el código manualmente o con un lector externo que actúe como teclado. Los códigos inexistentes o anulados no generan fichas ni reservan números.
+
+Se reutilizan `set_inventory_label`, `label_confirmed_at`, `label_confirmed_by` e `inventory_label_events`: esta opción no requiere una migración nueva. El guardado controla la revisión de la ficha; ante un conflicto o una respuesta perdida vuelve a consultar su estado antes de permitir otro intento. Las futuras ubicaciones físicas podrán agregarse a este flujo sin cambiar el identificador del objeto.
+
+La cámara requiere HTTPS o localhost y permiso del navegador. Se usa el lector nativo cuando está disponible y ZXing incluido en la app como alternativa, sin depender de un CDN. La cámara se libera al detectar, cerrar, cambiar de pantalla o dejar la app en segundo plano. La lectura del código por sí sola nunca guarda una confirmación.
+
 ## Usuarios y trabajo simultáneo
 
 Acceso individual por **usuario o correo y contraseña**. Usuarios previstos: **aleProdigo, franProdigo y maxiProdigo**. Los nombres no distinguen mayúsculas/minúsculas. La app no solicita tokens de GitHub ni guarda contraseñas. Las sesiones las gestiona el SDK oficial de Supabase. El acceso por correo sigue disponible aunque todavía no se haya publicado la función de acceso por usuario.
