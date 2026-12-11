@@ -2,6 +2,12 @@
 
 Inventario inicial de hasta unos 5.000 objetos, pensado para cargar desde el teléfono. App estática con Supabase para usuarios, metadatos y fotografías. El código queda en GitHub; las fichas y fotos quedan en Supabase.
 
+## Título de inventario
+
+Todas las fichas tienen un **Título** opcional al comienzo del formulario, de hasta 240 caracteres. Permite identificar rápidamente una pieza, por ejemplo «Publicidad de Olivetti Lettera 22», y completar después los campos específicos del material. Si se carga, se usa como nombre en las tarjetas y en la confirmación de etiquetas; si se deja vacío, se conserva el nombre calculado que ya usaba la ficha. Está incluido en la búsqueda, en una columna propia del CSV y en los respaldos JSON.
+
+Se reutiliza `guided_details.fields.Título`, incluido el título existente de libros y manuales, sin duplicarlo en el formulario. Los demás datos de cada material se conservan. No requiere una migración nueva ni modifica registros existentes automáticamente.
+
 ## Carga
 
 Seis pasos: **foto y objeto → marca → modelo → fecha → tipo → destino y revisión**.

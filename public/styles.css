@@ -217,9 +217,9 @@
 #editor .wizard-body>.batch-reference{grid-column:1/-1}
 #editor .inventory-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
 #editor .inventory-fields>section{min-width:0}
-#editor .inventory-fields>section:nth-child(1),#editor .inventory-fields>section:nth-child(4),#editor .inventory-fields>section:last-child{grid-column:1/-1}
+#editor #inventory-title-field,#editor #category-step,#editor #date-step,#editor .inventory-fields>section:last-child{grid-column:1/-1}
 #editor .inventory-fields .combo{margin:0}
-#editor .inventory-fields section:nth-child(4){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#editor #date-step{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #editor .inventory-fields .destination-field{margin:0 0 12px}
 #editor .inventory-fields .hint:empty,#editor #item-dates:empty{display:none}
 #editor #photo-status{margin:5px 0}
@@ -235,7 +235,7 @@
 #editor .wizard-step .photo-stage{aspect-ratio:auto;height:clamp(120px,23dvh,210px);max-height:none}
 #editor .photo-buttons{flex-direction:row;margin-top:6px}
 #editor .inventory-fields{gap:10px 8px}
-#editor .inventory-fields section:nth-child(4){gap:8px}
+#editor #date-step{gap:8px}
 #editor .inventory-fields input:not([type=radio]),#editor .inventory-fields select,#editor .inventory-fields textarea{font-size:16px;min-height:44px;padding:8px}
 #editor .inventory-fields label{font-size:12px}
 #editor .dialog-bottom{padding:8px 12px max(8px,env(safe-area-inset-bottom));flex-wrap:wrap;gap:6px}
