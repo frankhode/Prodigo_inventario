@@ -13,6 +13,13 @@ import { mountLabelScan } from './label-scan.js';
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 
 const $ = selector => document.querySelector(selector);
+const seriesField = document.createElement('label');
+seriesField.innerHTML = 'Pertenencia<select id="inventory-series"><option value="P">Pródigo · P</option><option value="E">Externo · E</option></select>';
+$('#inventory-title-field').prepend(seriesField);
+const seriesFilter = document.createElement('label');
+seriesFilter.className = 'sort';
+seriesFilter.innerHTML = '<select aria-label="Filtrar por pertenencia" id="series-filter"><option value="">Todos los ítems</option><option value="P">Pródigo · P</option><option value="E">Externos · E</option></select>';
+$('#collection-filter').closest('label').before(seriesFilter);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const state = {items:[],pendingBulk:[],terms:[],voids:[],destination:'',limit:24,current:null,draftId:null,photo:null,photoPath:null,photoUrl:null,crop:null,gallery:[],dirty:false,busy:false,loading:false,user:null};
 const config = globalThis.PRODIGO_CONFIG;
@@ -207,6 +214,8 @@ function visibleItems() {
   const visible=[...state.items,...state.pendingBulk].filter(item=>{
     if(state.destination&&item.destination!==state.destination)return false;
     if(category&&item.category!==category)return false;
+    const series=$('#series-filter').value;
+    if(series && !item.code?.startsWith(series)) return false;
     const collection=$('#collection-filter').value, memberships=collectionLinks.get(item.id);if(collection==='none'&&memberships?.size)return false;if(collection&&collection!=='none'&&!memberships?.has(collection))return false;
     if(label==='done'&&(!item.label_confirmed_at||item.isBulkUnlinked))return false;
     if(label==='pending'&&item.label_confirmed_at)return false;
@@ -352,7 +361,7 @@ function card(item) {
   }).catch(()=>{img.alt='Foto no disponible. Probá Actualizar.';});
   const body=element('div','card-body');
   const machineForm=isTypewriter(item.category)?typewriterForm(item):null;
-  body.append(element('span','card-code',unlinked?'SIN N.º ASOCIADO':item.code),
+  body.append(element('span','card-code',unlinked?'SIN N.º ASOCIADO':item.code?.startsWith('E') ? item.code+' · Externo' : item.code),
     element('h3','',title(item)),
     element('p','card-meta',[
       item.category,item.manufacture_date,machineForm?.fields.Tipo,machineForm?machineForm.version:item.type,
@@ -381,12 +390,12 @@ function card(item) {
     :openEditor(item));
   return button;
 }
-for (const id of ['search','sort','category-filter','label-filter','collection-filter']) $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change',() => { state.limit = 24; render(); });
+for (const id of ['search','sort','category-filter','label-filter','collection-filter','series-filter']) $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change',() => { state.limit = 24; render(); });
 $$('.filter').forEach(button => button.addEventListener('click',() => {
   state.destination = button.dataset.destination; state.limit = 24;
   $$('.filter').forEach(b => { b.classList.toggle('active',b === button); b.setAttribute('aria-pressed',b === button); }); render();
 }));
-$('#reset-filters').addEventListener('click',() => { $('#search').value = ''; $('#category-filter').value = ''; $('#collection-filter').value=''; $('#label-filter').value = 'all'; $('.filter[data-destination=""]').click(); });
+$('#reset-filters').addEventListener('click',() => { $('#search').value = ''; $('#category-filter').value = ''; $('#collection-filter').value=''; $('#series-filter').value=''; $('#label-filter').value = 'all'; $('.filter[data-destination=""]').click(); });
 $('#show-unlabeled').addEventListener('click',() => { $('#label-filter').value = 'pending'; state.limit = 24; render(); document.querySelector('.collection').scrollIntoView({behavior:'smooth',block:'start'}); });
 $('#show-bulk-unlinked').addEventListener('click',() => {
   $('#label-filter').value='unlinked';
@@ -743,6 +752,8 @@ async function openEditor(item = null) {
   $('#editor').showModal(); showForm();
   void openCollections(item);
   intake.start(assisted);
+  $('#inventory-series').value = item?.code?.startsWith('E') ? 'E' : 'P';
+  $('#inventory-series').disabled = Boolean(item);
   fillCombo('model',item?.model || '');
   renderMaterialFields(machineForm?.fields??item?.guided_details?.fields);
   if (item?.photo_path) {
@@ -966,6 +977,7 @@ $('#item-form').addEventListener('submit',async event => {
     const entered = values();
     if (intake.active && !entered.category) entered.category = 'Sin clasificar';
     const record = {...validate(entered,{guided}),photo_crop:state.crop};
+    if(!state.current) record.inventory_series = $('#inventory-series').value;
     const specifics = detailValues();
     if (guided || Object.keys(specifics).length) {
       record.guided_details = {
