@@ -319,9 +319,10 @@
 #pick-bar{position:sticky;top:0;z-index:8;background:white;border:1px solid var(--line);box-shadow:0 4px 12px #263a2714;padding:10px 14px;margin:0 0 14px;border-radius:10px;font-size:14px}
 #pick-bar button,#pick-items,.pick-actions button{min-height:38px;padding:7px 10px;font-size:14px}
 #pick-count{margin-right:auto}
-#items .card[aria-pressed=true]{outline:3px solid var(--green);outline-offset:-2px;background:#edf4ec}
+#items .card[aria-pressed=true]{position:relative;border-color:#007452;background:#dcf7ec;box-shadow:0 0 0 2px #007452}
+#items .card[aria-pressed=true]::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;border:3px solid #007452;box-shadow:inset 0 0 0 1px white;border-radius:inherit}
 #items .card[aria-pressed] .card-image:after{content:'';position:absolute;right:6px;top:6px;background:white;width:22px;height:22px;border-radius:50%;border:1px solid #758776;display:grid;place-items:center;box-shadow:0 1px 4px #0003}
-#items .card[aria-pressed=true] .card-image:after{content:'✓';background:var(--green);color:white;border-color:white;font:bold 15px sans-serif}
+#items .card[aria-pressed=true] .card-image:after{content:'✓';background:#007452;color:white;border:2px solid white;font:bold 18px sans-serif;width:27px;height:27px;top:8px;right:8px;z-index:3}
 #items .card:disabled{opacity:.45;cursor:default}
 #pick-options{display:grid;max-height:32svh;overflow:auto}
 #pick-options button{text-align:left;padding:12px;border:0;border-bottom:1px solid var(--line);background:white;color:var(--green);overflow-wrap:anywhere}
