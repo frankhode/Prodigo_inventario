@@ -136,6 +136,14 @@ function visibleItems() {
     ].join(' ')).includes(query);
   });
   const sort=$('#sort').value;
+  if(sort==='year-asc'||sort==='year-desc'){
+    const year=item=>{const match=String(item.manufacture_date||'').match(/\b\d{4}\b/);return match?Number(match[0]):null;};
+    return visible.sort((a,b)=>{
+      const ay=year(a),by=year(b);
+      if(ay===null||by===null)return ay===by?Number(a.number||0)-Number(b.number||0):ay===null?1:-1;
+      return (sort==='year-asc'?ay-by:by-ay)||Number(a.number||0)-Number(b.number||0);
+    });
+  }
   if(sort==='brand')return visible.sort((a,b)=>
     (a.brand||'').localeCompare(b.brand||'','es')
     ||(a.model||'').localeCompare(b.model||'','es')
