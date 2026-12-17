@@ -191,7 +191,7 @@ $('#login-form').addEventListener('submit',async event => {
 });
 $('#logout').addEventListener('click',async () => {
   labelScan?.close();
-  try { await db.logout(); batch = null; renderBatchControls(); state.items = []; state.pendingBulk = []; state.terms = []; state.voids = []; state.user = null; $('#items').replaceChildren(); showAuth(); }
+  try { await db.logout(); picking=false;picked.clear();$('#pick-items').hidden=false;$('#pick-bar').hidden=true;$('#pick-message').hidden=true; batch = null; renderBatchControls(); state.items = []; state.pendingBulk = []; state.terms = []; state.voids = []; state.user = null; $('#items').replaceChildren(); showAuth(); }
   catch (error) { toast(errorText(error)); }
 });
 $('#refresh').addEventListener('click',refresh);
@@ -243,6 +243,76 @@ function visibleItems() {
   visible.sort(order);
   return sort==='old'?[...visible].reverse():visible;
 }
+
+const picked=new Set(), pickDialog=$('#pick-dialog');
+let picking=false, assigning=false, targetCollection=null;
+function pickUpdate(rows=visibleItems()){
+  const eligible=rows.filter(i=>!i.isBulkUnlinked);
+  const outside=picked.size-eligible.filter(i=>picked.has(i.id)).length;
+  $('#pick-count').textContent=picked.size+' seleccionados'+(outside?' · '+outside+' fuera del filtro':'');
+  $('#pick-all').textContent='Sumar resultados ('+eligible.length+')';
+  $('#pick-all').disabled=!eligible.length;
+  $('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
+  for(const card of $('#items [data-pick]'))card.setAttribute('aria-pressed',String(picked.has(card.dataset.pick)));
+}
+function pickMode(on){
+  picking=on;picked.clear();
+  $('#pick-items').hidden=on;$('#pick-bar').hidden=!on;$('#pick-message').hidden=true;
+  render();
+}
+$('#pick-items').onclick=()=>pickMode(true);
+$('#pick-end').onclick=()=>pickMode(false);
+$('#pick-all').onclick=()=>{
+  for(const item of visibleItems())if(!item.isBulkUnlinked)picked.add(item.id);
+  pickUpdate();
+};
+$('#pick-clear').onclick=()=>{picked.clear();pickUpdate();};
+function pickOptions(){
+  const list=$('#pick-options'), q=collectionSlug($('#pick-search').value);
+  list.replaceChildren();targetCollection=null;$('#pick-save').disabled=true;$('#pick-confirm').textContent='';
+  const matches=Array.from($('#collection-filter').options).filter(o=>o.value&&o.value!=='none'&&collectionSlug(o.text).includes(q));
+  for(const o of matches.slice(0,6)){
+    const b=element('button','',o.text);b.type='button';b.setAttribute('aria-pressed','false');
+    b.onclick=()=>{
+      targetCollection={id:o.value,name:o.text};
+      for(const entry of list.querySelectorAll('button'))entry.setAttribute('aria-pressed',String(entry===b));
+      const n=[...picked].filter(id=>collectionLinks.get(id)?.has(o.value)).length;
+      $('#pick-confirm').textContent=o.text+' · '+(picked.size-n)+' para sumar · '+n+' ya asignados';
+      $('#pick-save').disabled=n===picked.size;
+    };
+    list.append(b);
+  }
+  if(!matches.length||matches.length>6)list.append(element('p','hint',matches.length?'Escribí para ver otras colecciones.':'Sin coincidencias.'));
+}
+$('#pick-search').oninput=pickOptions;
+$('#pick-add').onclick=()=>{
+  $('#pick-summary').textContent=$('#pick-count').textContent+'. Se mantienen las demás colecciones.';
+  $('#pick-search').value='';pickOptions();pickDialog.showModal();$('#pick-search').focus();
+};
+$('#pick-cancel').onclick=()=>pickDialog.close();
+pickDialog.oncancel=e=>{if(assigning)e.preventDefault();};
+$('#pick-save').onclick=async()=>{
+  if(assigning||!targetCollection||!picked.size)return;
+  const {id:collection_id,name}=targetCollection;
+  const rows=[...picked].map(item_id=>({item_id,collection_id}));
+  assigning=true;
+  const controls=pickDialog.querySelectorAll('input,button');
+  controls.forEach(c=>c.disabled=true);
+  $('#pick-confirm').textContent='Asignando…';
+  try{
+    checkedCollection(await db.client.from('collection_items').upsert(rows,{onConflict:'collection_id,item_id',ignoreDuplicates:true}));
+    for(const {item_id} of rows){
+      if(!collectionLinks.has(item_id))collectionLinks.set(item_id,new Set());
+      collectionLinks.get(item_id).add(collection_id);
+    }
+    pickDialog.close();pickMode(false);
+    $('#pick-message').textContent='Asignación confirmada · '+name+' · '+rows.length+' ítems seleccionados.';
+    $('#pick-message').hidden=false;
+  }catch(error){
+    $('#pick-confirm').textContent='No se pudo confirmar la asignación. Podés reintentar sin duplicar vínculos. '+errorText(error);
+  }finally{assigning=false;controls.forEach(c=>c.disabled=false);}
+};
+
 function render() {
   const all=[...state.items,...state.pendingBulk];
   $('#count-total').textContent=all.length;
@@ -256,6 +326,11 @@ function render() {
   $('#items').replaceChildren(...visible.slice(0,state.limit).map(card));
   $('#empty').hidden=all.length>0;
   $('#no-results').hidden=!all.length||visible.length>0;
+  if(picking){
+    const valid=new Set(state.items.map(i=>i.id));
+    for(const id of picked)if(!valid.has(id))picked.delete(id);
+    pickUpdate(visible);
+  }
   $('#more-items').hidden=visible.length<=state.limit;
   $('#footer-count').textContent=`${state.items.length} fichas numeradas · ${state.pendingBulk.length} fotografías en lote pendientes de asociación`;
 }
@@ -291,6 +366,16 @@ function card(item) {
   if(unlinked)body.append(element('span','catalog-source-chip',
     `Rango reservado P${String(item.bulkRange.start).padStart(6,'0')}–P${String(item.bulkRange.end).padStart(6,'0')}`));
   body.append(bottom);button.append(picture,body);
+  if(picking){
+    button.disabled=unlinked;
+    button.querySelector('.card-edit').textContent=unlinked?'Sin número':'Seleccionar';
+    button.setAttribute('aria-label',unlinked?'Pendiente de inventario':'Seleccionar '+item.code+' '+title(item));
+    if(!unlinked){
+      button.dataset.pick=item.id;
+      button.onclick=()=>{if(picked.has(item.id))picked.delete(item.id);else picked.add(item.id);pickUpdate();};
+    }
+    return button;
+  }
   button.addEventListener('click',()=>unlinked
     ?bulkWorkflow?.openBatchFromCatalog(item.bulkBatchId,item.id)
     :openEditor(item));

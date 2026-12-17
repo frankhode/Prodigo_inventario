@@ -55,7 +55,15 @@
 <section class="collection" aria-label="Objetos del inventario">
 <div class="collection-top"><h2>Objetos <span id="result-count">0</span></h2><div class="export-actions"><button id="export-csv" class="text-button">CSV</button><button id="export-json" class="text-button">JSON</button><button id="export-backup" class="text-button"><svg><use href="#i-download"/></svg>Respaldo con fotos</button></div></div>
 <div class="toolbar"><div class="search-wrap"><svg><use href="#i-search"/></svg><input id="search" type="search" aria-label="Buscar en el inventario" placeholder="Buscar por código, objeto, marca o serie…"></div><label class="sort"><span class="sr-only">Filtrar por objeto</span><select id="category-filter"><option value="">Todos los objetos</option></select></label><label class="sort"><span class="sr-only">Filtrar por colección</span><select id="collection-filter"><option value="">Todas las colecciones</option></select></label><label class="sort"><span class="sr-only">Filtrar por etiquetado</span><select id="label-filter" aria-label="Estado de etiquetado"><option value="all">Todas las etiquetas</option><option value="pending">Sin etiquetar</option><option value="done">Etiquetados</option><option value="unlinked">En lote, sin número</option></select></label><label class="sort"><span class="sr-only">Ordenar</span><select id="sort"><option value="new">Más recientes</option><option value="old">Más antiguos</option><option value="brand">Marca A–Z</option><option value="year-asc">Año ascendente</option><option value="year-desc">Año descendente</option></select></label><label class="sort"><span class="sr-only">Tamaño de miniaturas</span><select id="thumbnail-size" aria-label="Tamaño de miniaturas"><option value="tiny">Muy pequeñas</option><option value="small" selected>Pequeñas</option><option value="medium">Medianas</option><option value="large">Grandes</option></select></label></div>
-<div class="filter-line"><div class="filters" role="group" aria-label="Filtrar por destino"><button class="filter active" data-destination="" aria-pressed="true">Todos</button><button class="filter" data-destination="museo" aria-pressed="false">Museo</button><button class="filter" data-destination="tienda" aria-pressed="false">Tienda</button><button class="filter" data-destination="otros" aria-pressed="false">Otros</button></div><span class="collection-caption">UN NÚMERO PARA CADA OBJETO</span></div>
+<div class="filter-line"><div class="filters" role="group" aria-label="Filtrar por destino"><button class="filter active" data-destination="" aria-pressed="true">Todos</button><button class="filter" data-destination="museo" aria-pressed="false">Museo</button><button class="filter" data-destination="tienda" aria-pressed="false">Tienda</button><button class="filter" data-destination="otros" aria-pressed="false">Otros</button></div><button type="button" class="button secondary" id="pick-items">Seleccionar para colección</button></div>
+<div id="pick-bar" hidden>
+<strong id="pick-count" aria-live="polite"></strong>
+<button type="button" class="text-button" id="pick-all"></button>
+<button type="button" class="text-button" id="pick-clear">Limpiar</button>
+<button type="button" class="button primary" id="pick-add">Asignar a colección</button>
+<button type="button" class="text-button" id="pick-end">Salir</button>
+</div>
+<p id="pick-message" role="status" hidden></p>
 <p id="list-error" class="error" role="alert" hidden></p><p id="export-status" class="hint" role="status" hidden></p><div id="items" class="item-grid"></div>
 <div id="empty" class="empty" hidden><div class="empty-icon"><svg><use href="#i-box"/></svg></div><p class="eyebrow">EL PRIMER REGISTRO</p><h3>Todo empieza con un objeto.</h3><p>Tomá una foto y guardá sus datos.</p><button class="button primary" id="empty-new">Cargar el primer objeto</button></div>
 <div id="no-results" class="empty compact" hidden><h3>No encontramos coincidencias.</h3><button class="text-button" id="reset-filters">Limpiar filtros</button></div><button id="more-items" class="button secondary" hidden>Mostrar más objetos</button>
@@ -214,4 +222,11 @@
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M8 5 6 8H3v12h18V8h-3l-2-3z"/><circle cx="12" cy="13" r="4"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1"/><path d="m3 17 5-5 4 4 3-3 6 6"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-4-4 4 4-4 4"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8zm-9 5 9 5 9-5m-9 5v9M8 5l9 5"/></symbol><symbol id="i-typewriter" viewBox="0 0 64 64"><path d="M21 27V9h23v18M15 28h34l7 25H8zM15 39h34M24 46h17M27 17h11M23 33h1m7 0h1m7 0h1"/></symbol>
   </defs></svg>
-</body></html>
+<dialog class="confirm-dialog" id="pick-dialog" aria-labelledby="pick-heading">
+<h2 id="pick-heading">Asignar a colección</h2>
+<p id="pick-summary"></p>
+<input type="search" id="pick-search" placeholder="Buscar colección…" aria-label="Buscar colección" autocomplete="off">
+<div id="pick-options"></div>
+<p id="pick-confirm" role="status"></p>
+<div class="pick-actions"><button type="button" class="button secondary" id="pick-cancel">Cancelar</button><button type="button" class="button primary" id="pick-save" disabled>Asignar</button></div>
+</dialog></body></html>
