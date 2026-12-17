@@ -330,7 +330,11 @@ function pickUpdate(rows=visibleItems()){
   $('#pick-all').textContent='Sumar resultados ('+eligible.length+')';
   $('#pick-all').disabled=!eligible.length;
   changeSeries.disabled=$('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
-  for(const card of $('#items [data-pick]'))card.setAttribute('aria-pressed',String(picked.has(card.dataset.pick)));
+  for(const card of $$('#items [data-pick]')){
+    const selected=picked.has(card.dataset.pick);
+    card.setAttribute('aria-pressed',String(selected));
+    card.querySelector('.card-edit').textContent=selected?'Seleccionado':'Seleccionar';
+  }
 }
 function pickMode(on){
   picking=on;picked.clear();
