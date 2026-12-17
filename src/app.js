@@ -17,6 +17,22 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const state = {items:[],pendingBulk:[],terms:[],voids:[],destination:'',limit:24,current:null,draftId:null,photo:null,photoPath:null,photoUrl:null,crop:null,gallery:[],dirty:false,busy:false,loading:false,user:null};
 const config = globalThis.PRODIGO_CONFIG;
 let db;
+let collectionLinks=new Map(), collectionDraft=null;
+function checkedCollection(result){if(result.error)throw result.error;return result.data;}
+async function loadCollections(){
+  const options=checkedCollection(await db.client.from('collections').select('id,name').order('name'));
+  const links=new Map();
+  for(let offset=0;;offset+=500){const rows=checkedCollection(await db.client.from('collection_items').select('item_id,collection_id').order('item_id').order('collection_id').range(offset,offset+499));for(const row of rows){if(!links.has(row.item_id))links.set(row.item_id,new Set());links.get(row.item_id).add(row.collection_id);}if(rows.length<500)break;}
+  collectionLinks=links;
+  const select=$('#collection-filter'), previous=select.value;select.replaceChildren(new Option('Todas las colecciones',''),new Option('Sin colección','none'),...options.map(c=>new Option(c.name,c.id)));if([...select.options].some(o=>o.value===previous))select.value=previous;
+}
+async function openCollections(item){
+  const draft={id:state.draftId,ready:false,initial:new Set()};collectionDraft=draft;
+  const panel=$('#item-collections');panel.replaceChildren(element('p','hint','Cargando colecciones…'));
+  try{const [options,rows]=await Promise.all([db.client.from('collections').select('id,name').order('name'),item?db.client.from('collection_items').select('collection_id').eq('item_id',item.id):Promise.resolve({data:[]})]);const available=checkedCollection(options), selected=checkedCollection(rows);if(collectionDraft!==draft)return;draft.initial=new Set(selected.map(r=>r.collection_id));panel.replaceChildren();for(const c of available){const label=element('label'), input=element('input');input.type='checkbox';input.value=c.id;input.checked=draft.initial.has(c.id);label.style.display='flex';label.style.alignItems='center';input.style.width='auto';label.append(input,document.createTextNode(' '+c.name));panel.append(label);}draft.ready=true;}catch(error){if(collectionDraft===draft)panel.replaceChildren(element('p','error','No se pudieron cargar las colecciones. Cerrá y volvé a abrir la ficha.'));}
+}
+async function saveCollections(id,selected){const draft=collectionDraft;if(!draft?.ready||draft.id!==id)throw Error('No se cargaron las colecciones.');const add=[...selected].filter(x=>!draft.initial.has(x));const remove=[...draft.initial].filter(x=>!selected.has(x));if(add.length){checkedCollection(await db.client.from('collection_items').upsert(add.map(collection_id=>({item_id:id,collection_id})),{onConflict:'collection_id,item_id',ignoreDuplicates:true}));}if(remove.length){checkedCollection(await db.client.from('collection_items').delete().eq('item_id',id).in('collection_id',remove));}draft.initial=selected;collectionLinks.set(id,selected);}
+
 const derivedRequest=new URLSearchParams(location.search).get('derived');
 let derivedPending=Boolean(window.opener&&/^[a-f0-9-]{36}$/.test(derivedRequest||''));
 let bulkWorkflow;
@@ -85,7 +101,7 @@ async function enterApp() {
   Object.assign(state,snapshot,{pendingBulk:unlinkedBulkEntries(groups)});
   $('#member-name').textContent = snapshot.member.display_name;
   $('#auth').hidden = true; $('#loading').hidden = true; $('#app').hidden = false;
-  updateCategoryFilter(); render();
+  await loadCollections(); updateCategoryFilter(); render();
   if(derivedPending&&!$('#editor').open)await openEditor();
 }
 async function refresh(duringSave = false) {
@@ -94,7 +110,7 @@ async function refresh(duringSave = false) {
   try {
     const [snapshot,groups] = await Promise.all([db.load(),db.pendingBulkCatalog()]);
     Object.assign(state,snapshot,{pendingBulk:unlinkedBulkEntries(groups)});
-    $('#list-error').hidden = true; updateCategoryFilter(); render();
+    await loadCollections(); $('#list-error').hidden = true; updateCategoryFilter(); render();
   } catch (error) { $('#list-error').textContent = errorText(error); $('#list-error').hidden = false; }
   finally { state.loading = false; $('#refresh').disabled = false; }
 }
@@ -124,6 +140,7 @@ function visibleItems() {
   const visible=[...state.items,...state.pendingBulk].filter(item=>{
     if(state.destination&&item.destination!==state.destination)return false;
     if(category&&item.category!==category)return false;
+    const collection=$('#collection-filter').value, memberships=collectionLinks.get(item.id);if(collection==='none'&&memberships?.size)return false;if(collection&&collection!=='none'&&!memberships?.has(collection))return false;
     if(label==='done'&&(!item.label_confirmed_at||item.isBulkUnlinked))return false;
     if(label==='pending'&&item.label_confirmed_at)return false;
     if(label==='unlinked'&&!item.isBulkUnlinked)return false;
@@ -212,12 +229,12 @@ function card(item) {
     :openEditor(item));
   return button;
 }
-for (const id of ['search','sort','category-filter','label-filter']) $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change',() => { state.limit = 24; render(); });
+for (const id of ['search','sort','category-filter','label-filter','collection-filter']) $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change',() => { state.limit = 24; render(); });
 $$('.filter').forEach(button => button.addEventListener('click',() => {
   state.destination = button.dataset.destination; state.limit = 24;
   $$('.filter').forEach(b => { b.classList.toggle('active',b === button); b.setAttribute('aria-pressed',b === button); }); render();
 }));
-$('#reset-filters').addEventListener('click',() => { $('#search').value = ''; $('#category-filter').value = ''; $('#label-filter').value = 'all'; $('.filter[data-destination=""]').click(); });
+$('#reset-filters').addEventListener('click',() => { $('#search').value = ''; $('#category-filter').value = ''; $('#collection-filter').value=''; $('#label-filter').value = 'all'; $('.filter[data-destination=""]').click(); });
 $('#show-unlabeled').addEventListener('click',() => { $('#label-filter').value = 'pending'; state.limit = 24; render(); document.querySelector('.collection').scrollIntoView({behavior:'smooth',block:'start'}); });
 $('#show-bulk-unlinked').addEventListener('click',() => {
   $('#label-filter').value='unlinked';
@@ -572,6 +589,7 @@ async function openEditor(item = null) {
   const machineForm=isTypewriter(item?.category)?typewriterForm(item):null;
   for (const field of combos) fillCombo(field,field==='type'&&machineForm?machineForm.version:item?.[field]||'');
   $('#editor').showModal(); showForm();
+  void openCollections(item);
   intake.start(assisted);
   fillCombo('model',item?.model || '');
   renderMaterialFields(machineForm?.fields??item?.guided_details?.fields);
@@ -786,6 +804,8 @@ for (const input of [$('#camera-input'),$('#gallery-input')]) input.addEventList
 $('#item-form').addEventListener('submit',async event => {
   event.preventDefault(); if (state.busy) return;
   if (intake.choosing) return;
+  if (!collectionDraft?.ready) { $('#form-error').textContent='Las colecciones todavía no están disponibles. Volvé a abrir la ficha.'; return; }
+  const selectedCollections=new Set([...$('#item-collections').querySelectorAll('input:checked')].map(i=>i.value));
   let continueBatch = false;
   try {
     const guided = intake.active || Boolean(state.current?.guided_details);
@@ -805,6 +825,7 @@ $('#item-form').addEventListener('submit',async event => {
     const saved = await db.save({id:state.draftId,revision:state.current?.revision || 0,values:record,photo:state.photo,photoPath:state.photoPath,previousPhotoPath:state.current?.photo_path,userId:state.user.id,
       gallery:state.gallery,previousExtraPhotos:state.current?.extra_photos});
     state.items = [...state.items.filter(i => i.id !== saved.id),saved];
+    try { await saveCollections(saved.id,selectedCollections); } catch(error) { state.current=saved; state.photo=null; state.photoPath=saved.photo_path; state.gallery=(saved.extra_photos||[]).map(path=>({path})); throw Error('Objeto '+saved.code+' guardado; falta guardar colecciones. Reintentá. '+errorText(error)); }
     if(derivedPending&&!state.current&&!batchEditing){derivedPending=false;window.opener?.postMessage({type:'prodigo-inventory-created',request:derivedRequest,code:saved.code},location.origin);}
     const savedFromBatch = batchEditing;
     if (savedFromBatch) {
