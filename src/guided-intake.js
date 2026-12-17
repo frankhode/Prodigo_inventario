@@ -9,12 +9,9 @@ const other = ['Nombre del objeto','date'];
 const groups = {
   'Oficina': {
     'Máquina de escribir': [...equipment,...typewriterDetails],
-    'Mimeógrafo': equipment,
-    'Calculadora o sumadora': equipment,
-    'Objeto de oficina o librería': ['Nombre del objeto','brand','date','type'],
+    'Otros tipos de máquinas': equipment,
     'Mobiliario': ['Nombre del objeto','brand','date','type'],
-    'Velador': equipment,
-    'Otro objeto de oficina': other,
+    'Otros objetos de oficina': ['Nombre del objeto','brand','date','type'],
   },
   'Fotografía, arte y cuadros': {
     'Fotografía': ['Fotógrafo o estudio','Tema o retratado','date','Formato','number'],
@@ -48,15 +45,18 @@ const groups = {
   },
 };
 
+const officeAliases = {'Calculadora':'Otros tipos de máquinas','Calculadora o sumadora':'Otros tipos de máquinas','Mimeógrafo':'Otros tipos de máquinas','Objeto de oficina o librería':'Otros objetos de oficina','Objetos de oficina y afines':'Otros objetos de oficina','Otro objeto de oficina':'Otros objetos de oficina','Velador':'Otros objetos de oficina'};
 const materials = Object.assign({},...Object.values(groups));
 
 export function materialFields(category) {
+  category=officeAliases[category]||category;
   if(isTypewriter(category))return materials['Máquina de escribir'];
   const name = Object.keys(materials).find(name => normalize(name) === normalize(category));
   return name ? materials[name] : other;
 }
 
 export function materialGroup(category) {
+  category=officeAliases[category]||category;
   if(isTypewriter(category))return 'Oficina';
   return Object.keys(groups).find(group => Object.keys(groups[group])
     .some(name => normalize(name) === normalize(category))) ?? '';
