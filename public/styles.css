@@ -302,3 +302,15 @@
 .label-scan-manual{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
 .label-scan-manual label{flex:1 1 180px;font-size:13px}
 .label-scan-manual input{display:block;width:100%;margin-top:6px;min-height:46px;border:1px solid var(--line);border-radius:6px;padding:10px;font-size:16px;text-transform:uppercase}
+
+#collection-section{min-width:0;margin-top:14px;grid-column:1/-1}
+#collection-title{font-size:12px;font-weight:650;color:#535d50;margin-bottom:7px}
+#item-collections input[type=search]{min-height:42px;padding:9px 12px;font-size:16px}
+#item-collections .collection-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#item-collections :empty:not(input){display:none}
+#item-collections button{font:inherit;font-size:14px;text-align:left;color:var(--green);background:white;padding:10px 12px;border:0;overflow-wrap:anywhere;max-width:100%;cursor:pointer}
+#item-collections .collection-chips button{border-radius:18px;background:#edf3eb;border:1px solid #cfddcd;padding:6px 12px;font-weight:600}
+#item-collections .collection-results{display:grid;margin-top:5px;border:1px solid var(--line);border-radius:7px;overflow:auto;max-height:220px}
+#item-collections .collection-results .hint{padding:6px 12px}
+#item-collections .collection-create{font-weight:650;background:#f5f7f3}
+#item-collections button:hover,#item-collections button:focus-visible{background:#dce9dc}

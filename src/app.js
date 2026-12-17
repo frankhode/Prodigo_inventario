@@ -26,10 +26,77 @@ async function loadCollections(){
   collectionLinks=links;
   const select=$('#collection-filter'), previous=select.value;select.replaceChildren(new Option('Todas las colecciones',''),new Option('Sin colección','none'),...options.map(c=>new Option(c.name,c.id)));if([...select.options].some(o=>o.value===previous))select.value=previous;
 }
+
+function collectionSlug(value){
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+    .replace(/^coleccion(?:\s+|$)/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+}
+function collectionEditor(panel,draft,options){
+  const selected=new Set(draft.initial);
+  const chips=element('div','collection-chips'), search=element('input'), results=element('div','collection-results'), status=element('div','hint');
+  search.type='search';search.autocomplete='off';search.placeholder='Buscar o crear colección…';
+  search.setAttribute('aria-label','Buscar o crear colección');
+  status.setAttribute('role','status');
+  panel.replaceChildren(chips,search,results,status);
+  function button(text,click){
+    const b=element('button','',text);b.type='button';b.onclick=click;return b;
+  }
+  function draw(){
+    chips.replaceChildren();
+    for(const c of options.filter(c=>selected.has(c.id))){
+      const b=button(c.name+'  ×',()=>{
+        selected.delete(c.id);state.dirty=true;status.textContent='';draw();suggest();search.focus();
+      });
+      b.setAttribute('aria-label','Quitar '+c.name);chips.append(b);
+    }
+    draft.selected=selected;
+  }
+  function choose(c){
+    selected.add(c.id);state.dirty=true;search.value='';draw();suggest();search.focus();
+  }
+  async function create(name,slug){
+    if(draft.creating||state.busy)return;
+    draft.creating=true;search.disabled=true;results.replaceChildren();status.textContent='Creando colección…';
+    try{
+      const {data,error}=await db.client.from('collections').insert({name,slug,is_public:false}).select('id,name,slug').single();
+      if(collectionDraft!==draft)return;
+      if(error){
+        status.textContent=error.code==='23505'?'La colección ya existe. Volvé a abrir la ficha o probá otro nombre.':'No se pudo crear. Volvé a intentar.';
+        suggest(true);return;
+      }
+      options.push(data);
+      $('#collection-filter').add(new Option(data.name,data.id));
+      choose(data);status.textContent='Colección creada. Guardá el objeto para vincularlo.';
+    }catch{if(collectionDraft===draft){suggest(true);status.textContent='No se pudo confirmar la creación. Revisá la conexión.';}}
+    finally{draft.creating=false;search.disabled=false;if(collectionDraft===draft)search.focus();}
+  }
+  function suggest(keep=false){
+    results.replaceChildren();if(!keep)status.textContent='';
+    const raw=search.value.trim().replace(/\s+/g,' '),slug=collectionSlug(raw);
+    if(!slug)return;
+    const same=options.find(c=>c.slug===slug||collectionSlug(c.name)===slug);
+    const matches=options.filter(c=>!selected.has(c.id)&&(c===same||collectionSlug(c.name).includes(slug)))
+      .sort((a,b)=>Number(b===same)-Number(a===same));
+    for(const c of matches.slice(0,6))results.append(button('+ '+c.name,()=>choose(c)));
+    if(matches.length>6)results.append(element('span','hint','Hay más resultados. Afiná la búsqueda.'));
+    if(!same){
+      const name='Colección '+raw.replace(/^colecci[oó]n\s+/i,'');
+      const add=button('+ Crear «'+name+'»',()=>create(name,slug));
+      add.className='collection-create';results.append(add);
+    }else if(selected.has(same.id))status.textContent='Ya está seleccionada.';
+  }
+  search.oninput=e=>{e.stopPropagation();suggest();};
+  search.onkeydown=e=>{
+    if(e.key==='Enter'||e.key==='ArrowDown'){e.preventDefault();results.querySelector('button')?.focus();}
+    if(e.key==='Escape'&&search.value){e.preventDefault();e.stopPropagation();search.value='';suggest();}
+  };
+  draw();
+}
+
 async function openCollections(item){
   const draft={id:state.draftId,ready:false,initial:new Set()};collectionDraft=draft;
   const panel=$('#item-collections');panel.replaceChildren(element('p','hint','Cargando colecciones…'));
-  try{const [options,rows]=await Promise.all([db.client.from('collections').select('id,name').order('name'),item?db.client.from('collection_items').select('collection_id').eq('item_id',item.id):Promise.resolve({data:[]})]);const available=checkedCollection(options), selected=checkedCollection(rows);if(collectionDraft!==draft)return;draft.initial=new Set(selected.map(r=>r.collection_id));panel.replaceChildren();for(const c of available){const label=element('label'), input=element('input');input.type='checkbox';input.value=c.id;input.checked=draft.initial.has(c.id);label.style.display='flex';label.style.alignItems='center';input.style.width='auto';label.append(input,document.createTextNode(' '+c.name));panel.append(label);}draft.ready=true;}catch(error){if(collectionDraft===draft)panel.replaceChildren(element('p','error','No se pudieron cargar las colecciones. Cerrá y volvé a abrir la ficha.'));}
+  try{const [options,rows]=await Promise.all([db.client.from('collections').select('id,name,slug').order('name'),item?db.client.from('collection_items').select('collection_id').eq('item_id',item.id):Promise.resolve({data:[]})]);const available=checkedCollection(options), selected=checkedCollection(rows);if(collectionDraft!==draft)return;draft.initial=new Set(selected.map(r=>r.collection_id));collectionEditor(panel,draft,available);draft.ready=true;}catch(error){if(collectionDraft===draft)panel.replaceChildren(element('p','error','No se pudieron cargar las colecciones. Cerrá y volvé a abrir la ficha.'));}
 }
 async function saveCollections(id,selected){const draft=collectionDraft;if(!draft?.ready||draft.id!==id)throw Error('No se cargaron las colecciones.');const add=[...selected].filter(x=>!draft.initial.has(x));const remove=[...draft.initial].filter(x=>!selected.has(x));if(add.length){checkedCollection(await db.client.from('collection_items').upsert(add.map(collection_id=>({item_id:id,collection_id})),{onConflict:'collection_id,item_id',ignoreDuplicates:true}));}if(remove.length){checkedCollection(await db.client.from('collection_items').delete().eq('item_id',id).in('collection_id',remove));}draft.initial=selected;collectionLinks.set(id,selected);}
 
@@ -805,7 +872,8 @@ $('#item-form').addEventListener('submit',async event => {
   event.preventDefault(); if (state.busy) return;
   if (intake.choosing) return;
   if (!collectionDraft?.ready) { $('#form-error').textContent='Las colecciones todavía no están disponibles. Volvé a abrir la ficha.'; return; }
-  const selectedCollections=new Set([...$('#item-collections').querySelectorAll('input:checked')].map(i=>i.value));
+  if(collectionDraft.creating)return;
+  const selectedCollections=new Set(collectionDraft.selected);
   let continueBatch = false;
   try {
     const guided = intake.active || Boolean(state.current?.guided_details);
