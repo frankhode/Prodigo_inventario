@@ -215,13 +215,13 @@ function visibleItems() {
     if(state.destination&&item.destination!==state.destination)return false;
     if(category&&item.category!==category)return false;
     const series=$('#series-filter').value;
-    if(series && !item.code?.startsWith(series)) return false;
+    if(series && !activeCode(item)?.startsWith(series)) return false;
     const collection=$('#collection-filter').value, memberships=collectionLinks.get(item.id);if(collection==='none'&&memberships?.size)return false;if(collection&&collection!=='none'&&!memberships?.has(collection))return false;
     if(label==='done'&&(!item.label_confirmed_at||item.isBulkUnlinked))return false;
     if(label==='pending'&&item.label_confirmed_at)return false;
     if(label==='unlinked'&&!item.isBulkUnlinked)return false;
     return !query||normalize([
-      item.code,item.category,item.brand,item.model,item.manufacture_date,
+      item.code,item.alternate_code,item.category,item.brand,item.model,item.manufacture_date,
       item.original_number,item.type,item.notes,item.original_filename,
       item.catalog_source?.collection_name,
       JSON.stringify(item.catalog_source?.record||{}),
@@ -255,13 +255,81 @@ function visibleItems() {
 
 const picked=new Set(), pickDialog=$('#pick-dialog');
 let picking=false, assigning=false, targetCollection=null;
+function activeCode(item){return item?.current_code || item?.code;}
+function previousCode(item){return item?.alternate_code && (item.current_code===item.code?item.alternate_code:item.code);}
+function seriesExport(item){return item.current_code?{...item,origin_code:item.code,previous_code:previousCode(item),code:activeCode(item)}:item;}
+$('#pick-items').textContent='Seleccionar';
+const changeSeries=element('button','button secondary','Cambiar pertenencia');
+changeSeries.type='button';
+$('#pick-add').after(changeSeries);
+const seriesModal=element('dialog','confirm-dialog');
+seriesModal.setAttribute('aria-label','Cambiar pertenencia');
+seriesModal.style.maxHeight='90dvh';seriesModal.style.overflow='auto';
+seriesModal.innerHTML=`<h2>Cambiar pertenencia</h2>
+<p id="series-total"></p>
+<label>Nueva pertenencia<select id="series-to"><option value="E">Externo · E</option><option value="P">Pródigo · P</option></select></label>
+<p id="series-status" role="status"></p>
+<div id="series-list" style="max-height:34dvh;overflow:auto;line-height:1.65"></div>
+<p>El código anterior queda reservado y se puede buscar en el inventario. Las etiquetas físicas no cambian.</p>
+<div class="pick-actions"><button type="button" class="button secondary" id="series-cancel">Cancelar</button><button type="button" class="button primary" id="series-save" disabled>Confirmar</button></div>`;
+document.body.append(seriesModal);
+let seriesIds=[],proposal=[],requestId=0,sending=false;
+const targetSeries=$('#series-to'),seriesSave=$('#series-save'),seriesStatus=$('#series-status');
+function seriesCall(confirm){
+  return db.client.rpc('inventory_change_series',{p_ids:seriesIds,p_target:targetSeries.value,p_confirm:confirm}).then(checkedCollection);
+}
+async function previewSeries(){
+  const request=++requestId;
+  seriesSave.disabled=true;proposal=[];
+  const list=$('#series-list');list.replaceChildren();seriesStatus.textContent='Calculando numeración…';
+  try{
+    const plan=await seriesCall(null);
+    if(request!==requestId)return;
+    const items=new Map(state.items.map(i=>[i.id,i])),visible=new Set(visibleItems().map(i=>i.id));
+    for(const row of plan){
+      const i=items.get(row.id);
+      if(!i||i.revision!==row.revision)throw Error('Actualizá el inventario antes de continuar.');
+      const line=element('div');
+      line.append(element('strong','',row.before+' → '+row.after),document.createTextNode(' · '+title(i)+(visible.has(i.id)?'':' · Fuera del filtro')));
+      list.append(line);
+    }
+    proposal=plan;
+    seriesStatus.textContent=plan.length+' cambios · '+(seriesIds.length-plan.length)+' sin cambios';
+    seriesSave.disabled=!plan.length;
+  }catch(err){if(request===requestId)seriesStatus.textContent=err.message;}
+}
+changeSeries.onclick=()=>{
+  if(!picked.size||assigning||sending)return;
+  seriesIds=[...picked];$('#series-total').textContent=$('#pick-count').textContent;
+  targetSeries.value=state.items.some(i=>picked.has(i.id)&&activeCode(i).startsWith('P'))?'E':'P';
+  seriesModal.showModal();previewSeries();
+};
+targetSeries.onchange=previewSeries;
+$('#series-cancel').onclick=()=>seriesModal.close();
+seriesModal.oncancel=e=>{if(sending)e.preventDefault();};
+seriesSave.onclick=async()=>{
+  if(!proposal.length||sending)return;
+  sending=seriesSave.disabled=targetSeries.disabled=$('#series-cancel').disabled=true;
+  seriesStatus.textContent='Guardando cambios…';
+  try{
+    const rows=await seriesCall(proposal);
+    const changes=new Map(rows.map(row=>[row.id,row]));
+    for(const item of state.items){
+      const row=changes.get(item.id);if(!row)continue;
+      item.alternate_code??=row.after;item.current_code=row.after;item.revision=row.revision+1;
+    }
+    seriesModal.close();pickMode(false);toast('Pertenencia actualizada · '+rows.length+' ítems');
+    await refresh();
+  }catch(err){seriesStatus.textContent=err.message+' Cerrá y volvé a revisar la selección.';}
+  finally{sending=targetSeries.disabled=$('#series-cancel').disabled=false;}
+};
 function pickUpdate(rows=visibleItems()){
   const eligible=rows.filter(i=>!i.isBulkUnlinked);
   const outside=picked.size-eligible.filter(i=>picked.has(i.id)).length;
   $('#pick-count').textContent=picked.size+' seleccionados'+(outside?' · '+outside+' fuera del filtro':'');
   $('#pick-all').textContent='Sumar resultados ('+eligible.length+')';
   $('#pick-all').disabled=!eligible.length;
-  $('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
+  changeSeries.disabled=$('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
   for(const card of $('#items [data-pick]'))card.setAttribute('aria-pressed',String(picked.has(card.dataset.pick)));
 }
 function pickMode(on){
@@ -350,7 +418,7 @@ function card(item) {
   button.type='button';
   button.setAttribute('aria-label',unlinked
     ?`Abrir fotografía de lote ${item.original_filename}`
-    :`Editar ${item.code}, ${title(item)}`);
+    :`Editar ${activeCode(item)}, ${title(item)}`);
   const picture=element('div','card-image'),img=element('img');
   img.alt=title(item);img.loading='lazy';
   if (item.photo_path) picture.append(cropThumbnail(img,item.photo_crop));
@@ -361,7 +429,7 @@ function card(item) {
   }).catch(()=>{img.alt='Foto no disponible. Probá Actualizar.';});
   const body=element('div','card-body');
   const machineForm=isTypewriter(item.category)?typewriterForm(item):null;
-  body.append(element('span','card-code',unlinked?'SIN N.º ASOCIADO':item.code?.startsWith('E') ? item.code+' · Externo' : item.code),
+  body.append(element('span','card-code',unlinked?'SIN N.º ASOCIADO':activeCode(item)?.startsWith('E') ? activeCode(item)+' · Externo' : activeCode(item)),
     element('h3','',title(item)),
     element('p','card-meta',[
       item.category,item.manufacture_date,machineForm?.fields.Tipo,machineForm?machineForm.version:item.type,
@@ -378,7 +446,7 @@ function card(item) {
   if(picking){
     button.disabled=unlinked;
     button.querySelector('.card-edit').textContent=unlinked?'Sin número':'Seleccionar';
-    button.setAttribute('aria-label',unlinked?'Pendiente de inventario':'Seleccionar '+item.code+' '+title(item));
+    button.setAttribute('aria-label',unlinked?'Pendiente de inventario':'Seleccionar '+activeCode(item)+' '+title(item));
     if(!unlinked){
       button.dataset.pick=item.id;
       button.onclick=()=>{if(picked.has(item.id))picked.delete(item.id);else picked.add(item.id);pickUpdate();};
@@ -711,7 +779,7 @@ $('#label-toggle').addEventListener('click',async () => {
     state.current = saved;
     state.items = state.items.map(item => item.id === saved.id ? saved : item);
     renderLabelControls(); render();
-    toast(saved.label_confirmed_at ? `${saved.code}: etiqueta confirmada.` : `${saved.code}: vuelve a pendiente de etiquetado.`);
+    toast(saved.label_confirmed_at ? `${activeCode(saved)}: etiqueta confirmada.` : `${activeCode(saved)}: vuelve a pendiente de etiquetado.`);
   } catch (error) { toast(errorText(error)); }
   finally { busy(false); }
 });
@@ -739,9 +807,9 @@ async function openEditor(item = null) {
   $('#clear-destination').hidden = !item?.guided_details && !assisted;
   if (item) $('#item-form').elements.destination.value = item.destination ?? '';
   else if(derivedPending) $('#item-form').elements.destination.value='museo';
-  $('#editor-code').textContent = item?.code || '';
+  $('#editor-code').textContent = (activeCode(item)||'')+(previousCode(item)?' · Antes '+previousCode(item):'');
   $('#editor-code').hidden = !item;
-  $('#editor').setAttribute('aria-label',item ? `Editar ${item.code}, ${title(item)}` : 'Ficha de inventario');
+  $('#editor').setAttribute('aria-label',item ? `Editar ${activeCode(item)}, ${title(item)}` : 'Ficha de inventario');
   $('#item-dates').textContent = item ? `Alta: ${new Date(item.created_at).toLocaleDateString('es-AR')} · Revisión ${item.revision}` : '';
   $('#photo-stage').replaceChildren(element('span','',item?.photo_path ? 'Cargando foto…' : 'Sin foto'));
   $('#photo-status').textContent = 'La portada se usa en la grilla.';
@@ -752,7 +820,7 @@ async function openEditor(item = null) {
   $('#editor').showModal(); showForm();
   void openCollections(item);
   intake.start(assisted);
-  $('#inventory-series').value = item?.code?.startsWith('E') ? 'E' : 'P';
+  $('#inventory-series').value = activeCode(item)?.startsWith('E') ? 'E' : 'P';
   $('#inventory-series').disabled = Boolean(item);
   fillCombo('model',item?.model || '');
   renderMaterialFields(machineForm?.fields??item?.guided_details?.fields);
@@ -890,7 +958,7 @@ $('#editor').addEventListener('cancel',event => { event.preventDefault(); closeE
 $('#delete-item').addEventListener('click',async () => {
   if (state.busy || !state.current) return;
   const item = state.current;
-  $('#delete-description').textContent = `Se anulará ${item.code} · ${title(item)}. Su número y el motivo quedarán en el historial, pero la ficha y sus fotos saldrán del catálogo. Esta acción no se puede deshacer.`;
+  $('#delete-description').textContent = `Se anulará ${activeCode(item)} · ${title(item)}. Su número y el motivo quedarán en el historial, pero la ficha y sus fotos saldrán del catálogo. Esta acción no se puede deshacer.`;
   $('#void-reason').value = '';
   $('#delete-confirm').returnValue = ''; $('#delete-confirm').showModal();
   const confirmed = await new Promise(resolve => $('#delete-confirm').addEventListener('close',() => resolve($('#delete-confirm').returnValue === 'delete'),{once:true}));
@@ -902,7 +970,7 @@ $('#delete-item').addEventListener('click',async () => {
     state.dirty = false; state.photo = null; $('#editor').close();
     clearExtraPhotos();
     if (state.photoUrl) URL.revokeObjectURL(state.photoUrl); state.photoUrl = null;
-    updateCategoryFilter(); render(); toast(`${item.code} anulado. El número queda conservado en el historial.`);
+    updateCategoryFilter(); render(); toast(`${activeCode(item)} anulado. El número queda conservado en el historial.`);
     await refresh(true);
     if (photoCleanupFailed) {
       $('#list-error').textContent = 'El inventario quedó anulado, pero quedaron fotos pendientes de quitar del almacenamiento.'; $('#list-error').hidden = false;
@@ -1005,7 +1073,7 @@ $('#item-form').addEventListener('submit',async event => {
     clearExtraPhotos();
     if (state.photoUrl) URL.revokeObjectURL(state.photoUrl); state.photoUrl = null;
     updateCategoryFilter(); render();
-    toast(savedFromBatch && !continueBatch ? `${saved.code} guardado. Lote terminado.` : `${saved.code} guardado.`);
+    toast(savedFromBatch && !continueBatch ? `${activeCode(saved)} guardado. Lote terminado.` : `${activeCode(saved)} guardado.`);
     // Recuperar los vocabularios antes de abrir la ficha siguiente.
     if (savedFromBatch) await refresh(true);
     $('#editor').close();
@@ -1020,7 +1088,7 @@ function download(blob,name) {
   setTimeout(() => URL.revokeObjectURL(url),30000);
 }
 const stamp = () => new Date().toISOString().slice(0,10);
-$('#export-csv').addEventListener('click',() => download(new Blob([csv(state.items)],{type:'text/csv;charset=utf-8'}),`prodigo-${stamp()}.csv`));
+$('#export-csv').addEventListener('click',() => download(new Blob([csv(state.items.map(seriesExport))],{type:'text/csv;charset=utf-8'}),`prodigo-${stamp()}.csv`));
 $('#export-json').addEventListener('click',async () => {
   if (state.busy) return;
   state.busy=true;
@@ -1028,7 +1096,7 @@ $('#export-json').addEventListener('click',async () => {
     const bulk=await db.bulkBackupSnapshot();
     download(new Blob([JSON.stringify({
       format:'prodigo-inventario-v3',exported_at:new Date().toISOString(),
-      items:state.items.map(exportRecord),terms:state.terms,voids:state.voids,bulk
+      items:state.items.map(seriesExport).map(exportRecord),terms:state.terms,voids:state.voids,bulk
     },null,2)],{type:'application/json'}),`prodigo-${stamp()}.json`);
   } catch(error){toast(errorText(error));}
   finally{state.busy=false;}
@@ -1048,7 +1116,7 @@ $('#export-backup').addEventListener('click',async () => {
     state.busy=false;button.disabled=false;
     status.textContent=errorText(error);return;
   }
-  const {items,terms,voids,bulk} = snapshot;
+  const {terms,voids,bulk} = snapshot; const items=snapshot.items.map(seriesExport);
   const linkedIds=new Set(bulk.slots.map(slot=>slot.image_id).filter(Boolean));
   const pendingPhotos=bulk.images.filter(image=>!linkedIds.has(image.id))
     .map(image=>({path:image.photo_path,name:`lotes/${image.batch_id}/${image.id}.jpg`}));
