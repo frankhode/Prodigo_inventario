@@ -1,3 +1,4 @@
+import {relationTypes,relationCandidates,saveItemRelations,readItemRelations} from './item-relations.js';
 import { attachSuggestions } from './suggestions.js';
 import {isTypewriter,machineDetails,typewriterForm,typewriterTypes,operatingSystems} from './machine-details.js';
 import { createGuidedIntake, materialFields, materialGroup } from './guided-intake.js';
@@ -255,13 +256,14 @@ function visibleItems() {
 
 const picked=new Set(), pickDialog=$('#pick-dialog');
 let picking=false, assigning=false, targetCollection=null;
+let relating=false,relationTarget=null,relationLimit=24,relationSelection=new Set();
 function activeCode(item){return item?.current_code || item?.code;}
 function previousCode(item){return item?.alternate_code && (item.current_code===item.code?item.alternate_code:item.code);}
 function seriesExport(item){return item.current_code?{...item,origin_code:item.code,previous_code:previousCode(item),code:activeCode(item)}:item;}
 $('#pick-items').textContent='Seleccionar';
 const changeSeries=element('button','button secondary','Cambiar pertenencia');
 changeSeries.type='button';
-$('#pick-add').after(changeSeries);
+$('#pick-relate').before(changeSeries);
 const seriesModal=element('dialog','confirm-dialog');
 seriesModal.setAttribute('aria-label','Cambiar pertenencia');
 seriesModal.style.maxHeight='90dvh';seriesModal.style.overflow='auto';
@@ -329,7 +331,7 @@ function pickUpdate(rows=visibleItems()){
   $('#pick-count').textContent=picked.size+' seleccionados'+(outside?' · '+outside+' fuera del filtro':'');
   $('#pick-all').textContent='Sumar resultados ('+eligible.length+')';
   $('#pick-all').disabled=!eligible.length;
-  changeSeries.disabled=$('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
+  $('#pick-relate').disabled=changeSeries.disabled=$('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
   for(const card of $$('#items [data-pick]')){
     const selected=picked.has(card.dataset.pick);
     card.setAttribute('aria-pressed',String(selected));
@@ -393,6 +395,72 @@ $('#pick-save').onclick=async()=>{
     $('#pick-confirm').textContent='No se pudo confirmar la asignación. Podés reintentar sin duplicar vínculos. '+errorText(error);
   }finally{assigning=false;controls.forEach(c=>c.disabled=false);}
 };
+
+const relateDialog=$('#relate-dialog');
+for(const value of relationTypes)$('#relate-type').add(new Option(value,value));
+function relationPreview(item,detail){
+  const photo=element('span','relate-photo',item.photo_path?'Cargando…':'Sin foto');
+  if(item.photo_path){
+    const img=element('img');img.alt='';img.loading='lazy';
+    const path=item.photo_path,thumb=/^[a-f0-9-]{36}\/[a-f0-9-]{36}\/[a-f0-9]{64}\.jpg$/.test(path)?path.replace(/\.jpg$/,'.webp'):null;
+    (async()=>{
+      let url;
+      if(thumb){const {data,error}=await db.client.storage.from('inventory-thumbnails').createSignedUrl(thumb,300);if(!error)url=data.signedUrl;}
+      return url||db.photoUrl(path);
+    })().then(url=>{if(photo.isConnected){img.onerror=()=>{db.photoUrl(path).then(original=>{if(original!==img.src)img.src=original;else photo.textContent='Sin foto';}).catch(()=>photo.textContent='Sin foto');};img.src=url;photo.replaceChildren(img);}}).catch(()=>photo.textContent='Sin foto');
+  }
+  const info=element('span','relate-info');info.append(element('strong','',activeCode(item)+' · '+title(item)),element('small','',detail||[item.category,item.manufacture_date,item.original_number].filter(Boolean).join(' · ')));
+  return [photo,info];
+}
+function updateRelationConfirm(){
+  const relation=$('#relate-type').value;
+  $('#relate-save').disabled=relating||!relationTarget||!relationTypes.includes(relation);
+  $('#relate-status').textContent=relationTarget&&relation?`${relationSelection.size} objetos → ${activeCode(relationTarget)} · ${relation}`:'';
+}
+function drawRelationResults(){
+  const matches=relationCandidates(state.items,relationSelection,$('#relate-search').value);
+  const visible=matches.slice(0,relationLimit);
+  $('#relate-results').replaceChildren(...visible.map(item=>{
+    const b=element('button','relate-row');b.type='button';b.setAttribute('aria-pressed',String(relationTarget?.id===item.id));b.append(...relationPreview(item));
+    b.onclick=()=>{relationTarget=item;const row=element('div','relate-row');row.append(...relationPreview(item));$('#relate-target').replaceChildren(row);$('#relate-target').hidden=false;for(const entry of $('#relate-results').children)entry.setAttribute('aria-pressed',String(entry===b));updateRelationConfirm();};return b;
+  }));
+  $('#relate-count').textContent=matches.length?`Mostrando ${visible.length} de ${matches.length}`:'Sin coincidencias';
+  $('#relate-more').hidden=visible.length===matches.length;
+}
+$('#pick-relate').onclick=()=>{
+  if(!picked.size||assigning||sending||relating)return;
+  relationSelection=new Set(picked);relationTarget=null;relationLimit=24;
+  $('#relate-summary').textContent=`${relationSelection.size} ítems seleccionados. Elegí el objeto con el que se vincularán.`;
+  $('#relate-search').value='';$('#relate-type').value='';$('#relate-target').hidden=true;$('#relate-target').replaceChildren();
+  relateDialog.showModal();drawRelationResults();updateRelationConfirm();$('#relate-search').focus();
+};
+$('#relate-search').oninput=()=>{relationLimit=24;drawRelationResults();};
+$('#relate-more').onclick=()=>{relationLimit+=24;drawRelationResults();};
+$('#relate-type').onchange=updateRelationConfirm;
+$('#relate-cancel').onclick=()=>relateDialog.close();
+relateDialog.oncancel=e=>{if(relating)e.preventDefault();};
+$('#relate-save').onclick=async()=>{
+  if(relating||!relationTarget||!relationTypes.includes($('#relate-type').value))return;
+  const controls=[...relateDialog.querySelectorAll('input,select,button')];relating=true;controls.forEach(c=>c.disabled=true);
+  $('#relate-status').textContent='Guardando relaciones…';
+  try{
+    const result=await saveItemRelations(db.client,relationSelection,relationTarget.id,$('#relate-type').value);
+    relateDialog.close();pickMode(false);
+    $('#pick-message').textContent=`Relaciones confirmadas: ${result.created} nuevas · ${result.existing} ya existentes · ${activeCode(relationTarget)}.`;$('#pick-message').hidden=false;
+  }catch(error){$('#relate-status').textContent='No se pudo confirmar. Podés reintentar sin duplicar relaciones. '+errorText(error);}
+  finally{relating=false;controls.forEach(c=>c.disabled=false);$('#relate-save').disabled=!relationTarget||!relationTypes.includes($('#relate-type').value);}
+};
+async function showItemRelations(item){
+  const section=$('#item-relations-section'),panel=$('#item-relations');section.hidden=!item;panel.replaceChildren();if(!item)return;
+  panel.textContent='Cargando…';
+  try{
+    const rows=await readItemRelations(db.client,item.id);if(state.current?.id!==item.id||!$('#editor').open)return;
+    const items=new Map(state.items.map(i=>[i.id,i]));panel.replaceChildren();
+    for(const row of rows){const outgoing=row.source_id===item.id,other=items.get(outgoing?row.target_id:row.source_id);if(!other)continue;
+      const line=element('div','relate-row');line.append(...relationPreview(other,`${outgoing?'→':'←'} ${row.relation}`));panel.append(line);}
+    if(!panel.children.length)panel.textContent='Sin relaciones directas de inventario.';
+  }catch(error){if(state.current?.id===item.id)panel.textContent='No se pudieron consultar los relacionados.';}
+}
 
 function render() {
   const all=[...state.items,...state.pendingBulk];
@@ -823,6 +891,7 @@ async function openEditor(item = null) {
   for (const field of combos) fillCombo(field,field==='type'&&machineForm?machineForm.version:item?.[field]||'');
   $('#editor').showModal(); showForm();
   void openCollections(item);
+  void showItemRelations(item);
   intake.start(assisted);
   $('#inventory-series').value = activeCode(item)?.startsWith('E') ? 'E' : 'P';
   $('#inventory-series').disabled = Boolean(item);

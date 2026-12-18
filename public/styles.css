@@ -331,3 +331,17 @@
 .pick-actions{justify-content:flex-end}
 #pick-message,#pick-confirm{color:var(--green);font-size:14px;overflow-wrap:anywhere}
 @media(max-width:640px){#pick-bar{gap:4px 8px;padding:8px}#pick-count{width:100%}#pick-bar button{font-size:13px;padding:6px}#pick-add{flex:1}#pick-items{width:100%}.filter-line:has(#pick-items){flex-wrap:wrap}}
+.relation-dialog{width:min(580px,calc(100% - 24px));max-height:90dvh;overflow:auto}
+#relate-search{font-size:16px}
+#relate-results{display:grid;max-height:32dvh;overflow:auto;gap:3px}
+.relate-row{display:flex;align-items:center;gap:12px;text-align:left;padding:8px;border:1px solid var(--line);border-radius:7px;background:white;color:inherit;min-width:0}
+button.relate-row{width:100%;cursor:pointer}
+.relate-row[aria-pressed=true],#relate-target .relate-row{border-color:#007452;background:#dcf7ec}
+.relate-photo{width:54px;height:54px;flex:0 0 54px;background:#f0f1ee;border-radius:4px;display:grid;place-items:center;overflow:hidden;font-size:10px;color:#555}
+.relate-photo img{width:100%;height:100%;object-fit:contain}
+.relate-info{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.relate-info small{color:#555}
+#relate-target{margin:8px 0}
+#relate-status{font-size:14px;overflow-wrap:anywhere}
+#item-relations{display:grid;gap:6px}
+#item-relations-section h3{font-size:15px;margin:12px 0 6px}
