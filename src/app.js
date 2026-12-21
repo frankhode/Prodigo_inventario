@@ -1,3 +1,4 @@
+import { webEligible, webSelected, webMatches, webPlan, saveWebSelection } from './web-selection.js';
 import {relationTypes,relationCandidates,saveItemRelations,readItemRelations} from './item-relations.js';
 import { attachSuggestions } from './suggestions.js';
 import {isTypewriter,machineDetails,typewriterForm,typewriterTypes,operatingSystems} from './machine-details.js';
@@ -215,6 +216,7 @@ function visibleItems() {
   const visible=[...state.items,...state.pendingBulk].filter(item=>{
     if(state.destination&&item.destination!==state.destination)return false;
     if(category&&item.category!==category)return false;
+    if(!webMatches(item,$('#web-filter').value))return false;
     const series=$('#series-filter').value;
     if(series && !activeCode(item)?.startsWith(series)) return false;
     const collection=$('#collection-filter').value, memberships=collectionLinks.get(item.id);if(collection==='none'&&memberships?.size)return false;if(collection&&collection!=='none'&&!memberships?.has(collection))return false;
@@ -331,6 +333,7 @@ function pickUpdate(rows=visibleItems()){
   $('#pick-count').textContent=picked.size+' seleccionados'+(outside?' · '+outside+' fuera del filtro':'');
   $('#pick-all').textContent='Sumar resultados ('+eligible.length+')';
   $('#pick-all').disabled=!eligible.length;
+  $('#pick-web').disabled=!webPlan(state.items,picked).eligible.length;
   $('#pick-relate').disabled=changeSeries.disabled=$('#pick-add').disabled=$('#pick-clear').disabled=!picked.size;
   for(const card of $$('#items [data-pick]')){
     const selected=picked.has(card.dataset.pick);
@@ -395,6 +398,47 @@ $('#pick-save').onclick=async()=>{
     $('#pick-confirm').textContent='No se pudo confirmar la asignación. Podés reintentar sin duplicar vínculos. '+errorText(error);
   }finally{assigning=false;controls.forEach(c=>c.disabled=false);}
 };
+
+const webDialog=$('#web-dialog');
+let webSending=false, webSelection=[];
+function webApplyRows(rows){
+  const changes=new Map(rows.map(row=>[row.id,row]));
+  state.items=state.items.map(item=>changes.has(item.id)?{...item,...changes.get(item.id)}:item);
+  if(state.current&&changes.has(state.current.id))state.current={...state.current,...changes.get(state.current.id)};
+}
+$('#pick-web').onclick=()=>{
+  if(webSending||assigning||sending||relating)return;
+  const plan=webPlan(state.items,picked);
+  if(!plan.eligible.length)return;
+  webSelection=plan.eligible;
+  $('#web-summary').textContent=plan.eligible.length+' ítems de Museo · '+plan.marked+' ya marcados Web'+(plan.excluded?' · '+plan.excluded+' fuera de Museo (no se modificarán)':'')+'.';
+  $('#web-message').textContent='La selección prepara el catálogo estático; no publica los objetos.';
+  $('#web-add').disabled=plan.eligible.length===plan.marked;
+  $('#web-remove').disabled=!plan.marked;
+  webDialog.showModal();
+};
+$('#web-cancel').onclick=()=>webDialog.close();
+webDialog.oncancel=e=>{if(webSending)e.preventDefault();};
+async function applyWebSelection(selected){
+  if(webSending)return;
+  webSending=true;
+  const controls=[...webDialog.querySelectorAll('button')];
+  controls.forEach(c=>c.disabled=true);
+  $('#web-message').textContent='Guardando…';
+  try{
+    const rows=await saveWebSelection(db.client,webSelection,selected);
+    webApplyRows(rows);webDialog.close();pickMode(false);
+    $('#pick-message').textContent=(selected?'Marcados Web: ':'Retirados de Web: ')+rows.length+' ítems.';
+    $('#pick-message').hidden=false;
+  }catch(error){$('#web-message').textContent=errorText(error)+' Si cambió una ficha, actualizá el inventario.';}
+  finally{
+    webSending=false;$('#web-cancel').disabled=false;
+    $('#web-add').disabled=webSelection.every(webSelected);
+    $('#web-remove').disabled=!webSelection.some(webSelected);
+  }
+}
+$('#web-add').onclick=()=>applyWebSelection(true);
+$('#web-remove').onclick=()=>applyWebSelection(false);
 
 const relateDialog=$('#relate-dialog');
 for(const value of relationTypes)$('#relate-type').add(new Option(value,value));
@@ -471,6 +515,7 @@ function render() {
   $('#count-voids').textContent=state.voids.length;
   for(const key of Object.keys(destinations)) $(
     `#count-${key}`).textContent=all.filter(i=>i.destination===key).length;
+  $('#web-filter').querySelector('option[value=selected]').textContent='Web · '+state.items.filter(webSelected).length;
   const visible=visibleItems();$('#result-count').textContent=visible.length;
   $('#items').replaceChildren(...visible.slice(0,state.limit).map(card));
   $('#empty').hidden=all.length>0;
@@ -495,6 +540,7 @@ function card(item) {
   img.alt=title(item);img.loading='lazy';
   if (item.photo_path) picture.append(cropThumbnail(img,item.photo_crop));
   else picture.append(element('span','card-no-photo','Sin foto'));
+  if(webSelected(item))picture.append(element('span','web-chip','Web'));
   picture.append(element('span',`label-chip ${unlinked?'unlinked':item.label_confirmed_at?'labeled':'pending'}`,label));
   if (item.photo_path) db.photoUrl(item.photo_path).then(url=>{
     if(button.isConnected)img.src=url;
@@ -530,12 +576,12 @@ function card(item) {
     :openEditor(item));
   return button;
 }
-for (const id of ['search','sort','category-filter','label-filter','collection-filter','series-filter']) $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change',() => { state.limit = 24; render(); });
+for (const id of ['search','sort','category-filter','label-filter','collection-filter','series-filter','web-filter']) $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change',() => { state.limit = 24; render(); });
 $$('.filter').forEach(button => button.addEventListener('click',() => {
   state.destination = button.dataset.destination; state.limit = 24;
   $$('.filter').forEach(b => { b.classList.toggle('active',b === button); b.setAttribute('aria-pressed',b === button); }); render();
 }));
-$('#reset-filters').addEventListener('click',() => { $('#search').value = ''; $('#category-filter').value = ''; $('#collection-filter').value=''; $('#series-filter').value=''; $('#label-filter').value = 'all'; $('.filter[data-destination=""]').click(); });
+$('#reset-filters').addEventListener('click',() => { $('#search').value = ''; $('#category-filter').value = ''; $('#collection-filter').value=''; $('#series-filter').value=''; $('#web-filter').value=''; $('#label-filter').value = 'all'; $('.filter[data-destination=""]').click(); });
 $('#show-unlabeled').addEventListener('click',() => { $('#label-filter').value = 'pending'; state.limit = 24; render(); document.querySelector('.collection').scrollIntoView({behavior:'smooth',block:'start'}); });
 $('#show-bulk-unlinked').addEventListener('click',() => {
   $('#label-filter').value='unlinked';
@@ -855,6 +901,27 @@ $('#label-toggle').addEventListener('click',async () => {
   } catch (error) { toast(errorText(error)); }
   finally { busy(false); }
 });
+function renderWebControls(){
+  const item=state.current;
+  $('#web-panel').hidden=!webEligible(item);
+  if(!webEligible(item))return;
+  $('#web-status').textContent=webSelected(item)?'Seleccionado para Web':'Sin seleccionar para Web';
+  $('#web-toggle').textContent=webSelected(item)?'Quitar Web':'Marcar Web';
+}
+$('#web-toggle').onclick=async()=>{
+  const item=state.current;
+  if(state.busy||!webEligible(item))return;
+  if(state.dirty){toast('Guardá los cambios de la ficha antes de modificar la selección Web.');return;}
+  busy(true);
+  try{
+    const selected=!webSelected(item);
+    const rows=await saveWebSelection(db.client,[item],selected);
+    webApplyRows(rows);renderWebControls();render();
+    $('#item-dates').textContent='Alta: '+new Date(state.current.created_at).toLocaleDateString('es-AR')+' · Revisión '+state.current.revision;
+    toast(selected?'Marcado para Web.':'Retirado de Web.');
+  }catch(error){toast(errorText(error));}
+  finally{busy(false);}
+};
 function showForm() {
   $('#form-error').textContent = '';
   $('#step-caption').textContent = state.current ? 'Editar objeto' : 'Nuevo objeto';
@@ -870,6 +937,7 @@ async function openEditor(item = null) {
   $('#crop-button').hidden = true;
   $('#delete-item').hidden = !item;
   renderLabelControls();
+  renderWebControls();
   renderCatalogSource(item);
   if (state.photoUrl) URL.revokeObjectURL(state.photoUrl); state.photoUrl = null;
   state.dirty = false; $('#item-form').reset();
