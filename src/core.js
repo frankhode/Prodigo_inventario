@@ -28,8 +28,8 @@ export function csv(items) {
   // Evitar que Excel interprete como fórmulas los valores ingresados por usuarios.
   const cell = value => '"' + String(value ?? '').replace(/^[\s\u0000-\u001f]*[=+@-]/, match => "'" + match).replaceAll('"','""') + '"';
   const rows = items.map(i => [i.code,i.category,i.brand,i.model,i.manufacture_date,i.original_number,i.type,destinations[i.destination],i.notes,photoName(i),i.created_at,i.updated_at,i.created_by,i.updated_by,photoFiles(i).slice(photoName(i) ? 1 : 0).map(file => file.name).join(', '),i.label_confirmed_at ? 'Etiquetado' : 'Pendiente',i.label_confirmed_at ?? '',i.label_confirmed_by ?? '',i.guided_details?.group,Object.entries(i.guided_details?.fields ?? {}).map(([label,value]) => `${label}: ${value}`).join('\n')]);
-  columns.push('Título');
-  rows.forEach((row,index) => row.push(inventoryTitle(items[index])));
+  columns.push('Título','Web');
+  rows.forEach((row,index) => row.push(inventoryTitle(items[index]), items[index].destination==='museo'&&items[index].web_selected===true?'Sí':'No'));
   return '\ufeff' + [columns,...rows].map(row => row.map(cell).join(';')).join('\r\n');
 }
 export function exportRecord(item) {

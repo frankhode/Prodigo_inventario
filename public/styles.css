@@ -345,3 +345,5 @@ button.relate-row{width:100%;cursor:pointer}
 #relate-status{font-size:14px;overflow-wrap:anywhere}
 #item-relations{display:grid;gap:6px}
 #item-relations-section h3{font-size:15px;margin:12px 0 6px}
+
+.web-chip{position:absolute;top:8px;left:8px;border-radius:4px;background:#215d77;color:white;font-size:11px;font-weight:700;padding:4px 7px;z-index:1}.web-panel:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 16px;padding:10px 12px;background:#eef4f7;border-radius:7px;color:#215d77;font-size:12px;font-weight:600}.web-panel .button{font-size:12px;padding:6px 10px;min-height:34px}#web-dialog .pick-actions{justify-content:flex-end}#web-dialog #web-message{min-height:2em}

@@ -28,7 +28,14 @@ test('El título opcional identifica cualquier material y conserva los nombres a
 });
 test('El CSV exporta el título explícito en una columna propia sin inventarlo para fichas anteriores',() => {
   const lines = csv([{...item,guided_details:{fields:{Título:'Publicidad de Olivetti'}}},item]).split('\r\n');
-  assert.ok(lines[0].endsWith(';"Título"'));
-  assert.ok(lines[1].endsWith(';"Publicidad de Olivetti"'));
-  assert.ok(lines[2].endsWith(';""'));
+  assert.ok(lines[0].endsWith(';"Título";"Web"'));
+  assert.ok(lines[1].endsWith(';"Publicidad de Olivetti";"No"'));
+  assert.ok(lines[2].endsWith(';"";"No"'));
+});
+
+test('Exportación conserva la selección Web sin alterar destino ni título',()=>{
+  const marked={...item,web_selected:true};
+  assert.ok(csv([marked]).endsWith(';"";"Sí"'));
+  assert.equal(exportRecord(marked).web_selected,true);
+  assert.equal(exportRecord(marked).destination,'museo');
 });
