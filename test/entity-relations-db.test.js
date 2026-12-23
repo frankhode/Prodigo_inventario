@@ -29,7 +29,7 @@ test('Entidades: herencia descendente, permisos, cambios, altas y eliminación',
  const link=async(s,key,type='Documenta')=>(await rows('select save_inventory_entity_relations($1::uuid[],$2,$3) as result',[s,key,type]))[0].result;
  try{
   await setup();
-  await db.exec(await readFile(new URL('../supabase/migrations/20261222230000_inventory_entities.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261223020843_inventory_entities.sql',import.meta.url),'utf8'));
   const catalog=await rows('select * from inventory_entity_catalog');
   const brand=catalog.find(x=>x.kind==='brand'),model=catalog.find(x=>x.kind==='model'&&x.label.includes('Máquina de escribir')&&x.name.includes('5')),version=catalog.find(x=>x.kind==='version'&&x.name==='A');
   assert.equal(brand.item_count,4);assert.equal(model.item_count,2);assert.equal(version.item_count,1);
