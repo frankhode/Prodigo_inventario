@@ -1,5 +1,6 @@
 import { webEligible, webSelected, webMatches, webPlan, saveWebSelection } from './web-selection.js';
 import {relationTypes,relationCandidates,saveItemRelations,readItemRelations} from './item-relations.js';
+import {entityKinds,inheritableRelations,entityCandidates,readEntities,saveEntityRelations,readInherited,readEntityLinks,removeEntityLink,groupInherited} from './entity-relations.js';
 import { attachSuggestions } from './suggestions.js';
 import {isTypewriter,machineDetails,typewriterForm,typewriterTypes,operatingSystems} from './machine-details.js';
 import { createGuidedIntake, materialFields, materialGroup } from './guided-intake.js';
@@ -441,7 +442,14 @@ $('#web-add').onclick=()=>applyWebSelection(true);
 $('#web-remove').onclick=()=>applyWebSelection(false);
 
 const relateDialog=$('#relate-dialog');
-for(const value of relationTypes)$('#relate-type').add(new Option(value,value));
+let relationScope='item', relationEntities=[], relationLoad=0, relationLoading=false, relationLoadError='', relationFromEditor=false;
+function populateRelationTypes(){
+  const select=$('#relate-type'),old=select.value;
+  const types=relationScope==='item'?relationTypes:inheritableRelations;
+  select.replaceChildren(new Option('Elegir tipo de relación',''),...types.map(v=>new Option(v,v)));
+  if(types.includes(old))select.value=old;
+}
+populateRelationTypes();
 function relationPreview(item,detail){
   const photo=element('span','relate-photo',item.photo_path?'Cargando…':'Sin foto');
   if(item.photo_path){
@@ -456,54 +464,128 @@ function relationPreview(item,detail){
   const info=element('span','relate-info');info.append(element('strong','',activeCode(item)+' · '+title(item)),element('small','',detail||[item.category,item.manufacture_date,item.original_number].filter(Boolean).join(' · ')));
   return [photo,info];
 }
+function relationTargetName(){return relationScope==='item'?activeCode(relationTarget):relationTarget?.label;}
+function entityPreview(entity){
+  const info=element('span','relate-info');
+  info.append(element('strong','',entity.label),element('small','',entityKinds[entity.kind]+' · '+entity.item_count+' ejemplares actuales'));
+  return [info];
+}
+function relationTargetPreview(target){return relationScope==='item'?relationPreview(target):entityPreview(target);}
 function updateRelationConfirm(){
   const relation=$('#relate-type').value;
-  $('#relate-save').disabled=relating||!relationTarget||!relationTypes.includes(relation);
-  $('#relate-status').textContent=relationTarget&&relation?`${relationSelection.size} objetos → ${activeCode(relationTarget)} · ${relation}`:'';
+  const types=relationScope==='item'?relationTypes:inheritableRelations;
+  $('#relate-save').disabled=relating||relationLoading||!relationTarget||!types.includes(relation);
+  $('#relate-status').textContent=relationTarget&&relation?relationSelection.size+' objetos → '+relationTargetName()+' · '+relation+
+    (relationScope==='item'?'':' · Se heredará en los ejemplares actuales y futuros.'):'';
 }
 function drawRelationResults(){
-  const matches=relationCandidates(state.items,relationSelection,$('#relate-search').value);
+  const results=$('#relate-results');
+  if(relationLoading||relationLoadError){
+    results.replaceChildren();
+    $('#relate-count').textContent=relationLoading?'Cargando entidades…':relationLoadError;
+    $('#relate-more').hidden=true;return;
+  }
+  const direct=relationScope==='item';
+  const matches=direct?relationCandidates(state.items,relationSelection,$('#relate-search').value):entityCandidates(relationEntities,$('#relate-search').value,relationScope);
   const visible=matches.slice(0,relationLimit);
-  $('#relate-results').replaceChildren(...visible.map(item=>{
-    const b=element('button','relate-row');b.type='button';b.setAttribute('aria-pressed',String(relationTarget?.id===item.id));b.append(...relationPreview(item));
-    b.onclick=()=>{relationTarget=item;const row=element('div','relate-row');row.append(...relationPreview(item));$('#relate-target').replaceChildren(row);$('#relate-target').hidden=false;for(const entry of $('#relate-results').children)entry.setAttribute('aria-pressed',String(entry===b));updateRelationConfirm();};return b;
+  const key=item=>direct?item?.id:item?.entity_key;
+  results.replaceChildren(...visible.map(item=>{
+    const b=element('button','relate-row');b.type='button';
+    b.setAttribute('aria-pressed',String(key(relationTarget)===key(item)));b.append(...relationTargetPreview(item));
+    b.onclick=()=>{relationTarget=item;const row=element('div','relate-row');row.append(...relationTargetPreview(item));$('#relate-target').replaceChildren(row);$('#relate-target').hidden=false;for(const entry of results.children)entry.setAttribute('aria-pressed',String(entry===b));updateRelationConfirm();};return b;
   }));
-  $('#relate-count').textContent=matches.length?`Mostrando ${visible.length} de ${matches.length}`:'Sin coincidencias';
+  $('#relate-count').textContent=matches.length?'Mostrando '+visible.length+' de '+matches.length:'Sin coincidencias';
   $('#relate-more').hidden=visible.length===matches.length;
 }
-$('#pick-relate').onclick=()=>{
-  if(!picked.size||assigning||sending||relating)return;
-  relationSelection=new Set(picked);relationTarget=null;relationLimit=24;
-  $('#relate-summary').textContent=`${relationSelection.size} ítems seleccionados. Elegí el objeto con el que se vincularán.`;
-  $('#relate-search').value='';$('#relate-type').value='';$('#relate-target').hidden=true;$('#relate-target').replaceChildren();
-  relateDialog.showModal();drawRelationResults();updateRelationConfirm();$('#relate-search').focus();
-};
+async function setRelationScope(scope){
+  const request=++relationLoad;
+  relationScope=scope;relationTarget=null;relationLimit=24;relationEntities=[];relationLoadError='';
+  $('#relate-target').hidden=true;$('#relate-target').replaceChildren();
+  $('#relate-search-label').textContent=scope==='item'?'Objeto de destino':entityKinds[scope]+' de destino';
+  $('#relate-search').placeholder=scope==='item'?'Buscar por código, título, marca…':'Buscar marca, modelo o versión…';
+  populateRelationTypes();
+  relationLoading=scope!=='item';
+  drawRelationResults();updateRelationConfirm();
+  if(scope==='item')return;
+  try{
+    const entities=await readEntities(db.client,scope);
+    if(request===relationLoad)relationEntities=entities;
+  }catch(error){if(request===relationLoad)relationLoadError='No se pudieron cargar las entidades. Cambiá el alcance y volvé a intentar.';}
+  finally{if(request===relationLoad){relationLoading=false;drawRelationResults();updateRelationConfirm();}}
+}
+function openRelationDialog(selected,fromEditor=false){
+  if(!selected.size||relating)return;
+  relationSelection=new Set(selected);relationFromEditor=fromEditor;
+  $('#relate-summary').textContent=relationSelection.size+' ítems seleccionados. Elegí el alcance y el destino.';
+  $('#relate-search').value='';$('#relate-type').value='';$('#relate-scope').value='item';
+  relateDialog.showModal();void setRelationScope('item');$('#relate-search').focus();
+}
+$('#pick-relate').onclick=()=>{if(!picked.size||assigning||sending||relating)return;openRelationDialog(picked);};
+$('#item-relate').onclick=()=>{if(state.current?.id&&!state.busy)openRelationDialog(new Set([state.current.id]),true);};
+$('#relate-scope').onchange=()=>void setRelationScope($('#relate-scope').value);
 $('#relate-search').oninput=()=>{relationLimit=24;drawRelationResults();};
 $('#relate-more').onclick=()=>{relationLimit+=24;drawRelationResults();};
 $('#relate-type').onchange=updateRelationConfirm;
 $('#relate-cancel').onclick=()=>relateDialog.close();
 relateDialog.oncancel=e=>{if(relating)e.preventDefault();};
 $('#relate-save').onclick=async()=>{
-  if(relating||!relationTarget||!relationTypes.includes($('#relate-type').value))return;
-  const controls=[...relateDialog.querySelectorAll('input,select,button')];relating=true;controls.forEach(c=>c.disabled=true);
+  const relation=$('#relate-type').value,scope=relationScope,target=relationTarget;
+  const types=scope==='item'?relationTypes:inheritableRelations;
+  if(relating||relationLoading||!target||!types.includes(relation))return;
+  const name=relationTargetName(),controls=[...relateDialog.querySelectorAll('input,select,button')];relating=true;controls.forEach(c=>c.disabled=true);
   $('#relate-status').textContent='Guardando relaciones…';
   try{
-    const result=await saveItemRelations(db.client,relationSelection,relationTarget.id,$('#relate-type').value);
-    relateDialog.close();pickMode(false);
-    $('#pick-message').textContent=`Relaciones confirmadas: ${result.created} nuevas · ${result.existing} ya existentes · ${activeCode(relationTarget)}.`;$('#pick-message').hidden=false;
+    const result=scope==='item'?await saveItemRelations(db.client,relationSelection,target.id,relation):await saveEntityRelations(db.client,relationSelection,target,relation);
+    relateDialog.close();
+    const message='Relaciones confirmadas: '+result.created+' nuevas · '+result.existing+' ya existentes · '+name+'.';
+    if(relationFromEditor){void showItemRelations(state.current);toast(message);}
+    else{pickMode(false);$('#pick-message').textContent=message;$('#pick-message').hidden=false;}
   }catch(error){$('#relate-status').textContent='No se pudo confirmar. Podés reintentar sin duplicar relaciones. '+errorText(error);}
-  finally{relating=false;controls.forEach(c=>c.disabled=false);$('#relate-save').disabled=!relationTarget||!relationTypes.includes($('#relate-type').value);}
+  finally{relating=false;controls.forEach(c=>c.disabled=false);$('#relate-save').disabled=!relationTarget||!types.includes($('#relate-type').value);}
 };
+let relationRead=0;
 async function showItemRelations(item){
+  const request=++relationRead;
   const section=$('#item-relations-section'),panel=$('#item-relations');section.hidden=!item;panel.replaceChildren();if(!item)return;
   panel.textContent='Cargando…';
-  try{
-    const rows=await readItemRelations(db.client,item.id);if(state.current?.id!==item.id||!$('#editor').open)return;
-    const items=new Map(state.items.map(i=>[i.id,i]));panel.replaceChildren();
-    for(const row of rows){const outgoing=row.source_id===item.id,other=items.get(outgoing?row.target_id:row.source_id);if(!other)continue;
-      const line=element('div','relate-row');line.append(...relationPreview(other,`${outgoing?'→':'←'} ${row.relation}`));panel.append(line);}
-    if(!panel.children.length)panel.textContent='Sin relaciones directas de inventario.';
-  }catch(error){if(state.current?.id===item.id)panel.textContent='No se pudieron consultar los relacionados.';}
+  const results=await Promise.allSettled([readItemRelations(db.client,item.id),readInherited(db.client,item.id),readEntityLinks(db.client,item.id)]);
+  if(request!==relationRead||state.current?.id!==item.id||!$('#editor').open)return;
+  const items=new Map(state.items.map(i=>[i.id,i]));panel.replaceChildren();
+  const [direct,inherited,links]=results;
+  function heading(text){panel.append(element('h4','relation-group',text));}
+  if(direct.status==='fulfilled'){
+    const rows=direct.value.filter(row=>items.has(row.source_id===item.id?row.target_id:row.source_id));
+    if(rows.length)heading('Directas');
+    for(const row of rows){
+      const outgoing=row.source_id===item.id,other=items.get(outgoing?row.target_id:row.source_id);
+      const line=element('div','relate-row');line.append(...relationPreview(other,(outgoing?'→':'←')+' '+row.relation));panel.append(line);
+    }
+  }else panel.append(element('p','hint','No se pudieron consultar las relaciones directas.'));
+  if(inherited.status==='fulfilled'){
+    const rows=groupInherited(inherited.value).filter(row=>items.has(row.source_id));
+    if(rows.length)heading('Heredadas');
+    for(const row of rows){
+      const line=element('div','relate-row inherited-row');
+      line.append(...relationPreview(items.get(row.source_id),row.relation+' · '+row.origins.map(o=>'Por '+entityKinds[o.kind].toLowerCase()+': '+o.label).join(' / ')));
+      panel.append(line);
+    }
+  }else panel.append(element('p','hint','No se pudieron consultar las relaciones heredadas.'));
+  if(links.status==='fulfilled'){
+    if(links.value.length)heading('Entidades vinculadas');
+    for(const row of links.value){
+      const line=element('div','relate-row entity-link-row'),info=element('span','relate-info');
+      info.append(element('strong','',row.label),element('small','',entityKinds[row.kind]+' · '+row.relation+' · Heredable'));
+      const remove=element('button','text-button','Quitar');remove.type='button';
+      remove.onclick=async()=>{
+        if(!window.confirm('¿Quitar este vínculo con '+row.label+'? Dejará de heredarse en todos sus ejemplares.'))return;
+        remove.disabled=true;
+        try{await removeEntityLink(db.client,row);if(state.current?.id===item.id)void showItemRelations(item);}
+        catch(error){remove.disabled=false;toast(errorText(error));}
+      };
+      line.append(info,remove);panel.append(line);
+    }
+  }else panel.append(element('p','hint','No se pudieron consultar las entidades vinculadas.'));
+  if(!panel.children.length)panel.textContent='Sin relaciones.';
 }
 
 function render() {
