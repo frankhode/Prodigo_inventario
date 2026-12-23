@@ -347,3 +347,11 @@ button.relate-row{width:100%;cursor:pointer}
 #item-relations-section h3{font-size:15px;margin:12px 0 6px}
 
 .web-chip{position:absolute;top:8px;left:8px;border-radius:4px;background:#215d77;color:white;font-size:11px;font-weight:700;padding:4px 7px;z-index:1}.web-panel:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 16px;padding:10px 12px;background:#eef4f7;border-radius:7px;color:#215d77;font-size:12px;font-weight:600}.web-panel .button{font-size:12px;padding:6px 10px;min-height:34px}#web-dialog .pick-actions{justify-content:flex-end}#web-dialog #web-message{min-height:2em}
+
+.relation-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.relation-header .button{min-height:34px;font-size:12px;padding:6px 10px}
+#item-relations-section .relation-header h3{margin:0}
+.relation-group{font-size:12px;color:#555;margin:10px 0 2px}
+.inherited-row{border-left:3px solid #6c8a98}
+.entity-link-row{justify-content:space-between}
+.entity-link-row .text-button{flex:0 0 auto}
