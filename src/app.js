@@ -1,6 +1,7 @@
 import { webEligible, webSelected, webMatches, webPlan, saveWebSelection } from './web-selection.js';
 import {relationTypes,relationCandidates,saveItemRelations,readItemRelations} from './item-relations.js';
-import {entityKinds,inheritableRelations,entityCandidates,readEntities,saveEntityRelations,readInherited,readEntityLinks,removeEntityLink,groupInherited} from './entity-relations.js';
+import {entityKinds,inheritableRelations,entityCandidates,readEntities,saveEntityRelations,readInherited,readEntityLinks,removeEntityLink,groupInherited,readInheritedResearch} from './entity-relations.js';
+import {mountEntityManager} from './entity-manager.js';
 import { attachSuggestions } from './suggestions.js';
 import {isTypewriter,machineDetails,typewriterForm,typewriterTypes,operatingSystems} from './machine-details.js';
 import { createGuidedIntake, materialFields, materialGroup } from './guided-intake.js';
@@ -467,7 +468,7 @@ function relationPreview(item,detail){
 function relationTargetName(){return relationScope==='item'?activeCode(relationTarget):relationTarget?.label;}
 function entityPreview(entity){
   const info=element('span','relate-info');
-  info.append(element('strong','',entity.label),element('small','',entityKinds[entity.kind]+' · '+entity.item_count+' ejemplares actuales'));
+  info.append(element('strong','',entity.label),element('small','',entityKinds[entity.kind]+' · '+entity.item_count+' ejemplares actuales'+(entity.original_label&&entity.original_label!==entity.label?' · '+entity.original_label:'')));
   return [info];
 }
 function relationTargetPreview(target){return relationScope==='item'?relationPreview(target):entityPreview(target);}
@@ -548,10 +549,10 @@ async function showItemRelations(item){
   const request=++relationRead;
   const section=$('#item-relations-section'),panel=$('#item-relations');section.hidden=!item;panel.replaceChildren();if(!item)return;
   panel.textContent='Cargando…';
-  const results=await Promise.allSettled([readItemRelations(db.client,item.id),readInherited(db.client,item.id),readEntityLinks(db.client,item.id)]);
+  const results=await Promise.allSettled([readItemRelations(db.client,item.id),readInherited(db.client,item.id),readEntityLinks(db.client,item.id),readInheritedResearch(db.client,item.id)]);
   if(request!==relationRead||state.current?.id!==item.id||!$('#editor').open)return;
   const items=new Map(state.items.map(i=>[i.id,i]));panel.replaceChildren();
-  const [direct,inherited,links]=results;
+  const [direct,inherited,links,research]=results;
   function heading(text){panel.append(element('h4','relation-group',text));}
   if(direct.status==='fulfilled'){
     const rows=direct.value.filter(row=>items.has(row.source_id===item.id?row.target_id:row.source_id));
@@ -585,9 +586,17 @@ async function showItemRelations(item){
       line.append(info,remove);panel.append(line);
     }
   }else panel.append(element('p','hint','No se pudieron consultar las entidades vinculadas.'));
+  if(research.status==='fulfilled'){
+    const rows=groupInherited(research.value.map(r=>({...r,source_id:r.text_id})));
+    if(rows.length)heading('Investigaciones heredadas');
+    for(const row of rows){const first=row.origins[0],info=element('span','relate-info');info.append(element('strong','',first.code+' · '+first.title),element('small','',row.relation+' · '+row.origins.map(o=>o.label).join(' / ')));const line=element('div','relate-row inherited-row');line.append(info);panel.append(line);}
+  }else panel.append(element('p','hint','No se pudieron consultar las investigaciones heredadas.'));
   if(!panel.children.length)panel.textContent='Sin relaciones.';
 }
 
+const entityManager=mountEntityManager({getClient:()=>db.client,getItems:()=>state.items,preview:relationPreview,openItem:item=>openEditor(item),errorText});
+$('#entity-manager-open').onclick=()=>void entityManager.open();
+$('#editor').addEventListener('close',()=>{if($('#entity-manager').open)void entityManager.refresh();});
 function render() {
   const all=[...state.items,...state.pendingBulk];
   $('#count-total').textContent=all.length;
