@@ -420,3 +420,5 @@ button.relate-row{width:100%;cursor:pointer}
 .entity-detail button.button{white-space:normal}
 .entity-detail #entity-manager-message:empty{display:none}
 @supports not (height:100dvh){#entity-manager{height:min(860px,calc(100vh - 28px))}@media(max-width:680px){#entity-manager{height:100vh;max-height:100vh}}}
+.entity-root-actions{display:flex;justify-content:flex-end;margin:0 0 5px}
+.entity-root-actions .text-button{color:#3f7058}

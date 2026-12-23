@@ -33,7 +33,7 @@ async function paged(make){const rows=[];for(let offset=0;;offset+=500){const pa
 export function mountEntityManager({getClient,getItems,preview,openItem,errorText}){
  const $=id=>document.getElementById(id);
  const dialog=$('entity-manager'),tree=$('entity-manager-tree'),detail=$('entity-manager-detail'),search=$('entity-manager-search'),message=$('entity-manager-message');
- let rows=[],index=new Map(),children=new Map(),expanded=new Set(),selected=null,tab='profile',dirty=false,busy=false,loadId=0,detailId=0,treeLimit=40;
+ let creatingBrand=false,rows=[],index=new Map(),children=new Map(),expanded=new Set(),selected=null,tab='profile',dirty=false,busy=false,loadId=0,detailId=0,treeLimit=40;
  const say=text=>{message.textContent=text;};
  const client=()=>getClient();
  async function rpc(name,args){return data(await client().rpc(name,args));}
@@ -43,7 +43,7 @@ export function mountEntityManager({getClient,getItems,preview,openItem,errorTex
  function setBusy(value){busy=value;$('entity-manager-refresh').disabled=value;$('entity-manager-close').disabled=value;dialog.querySelectorAll('input,select,textarea,button').forEach(n=>{if(n.id!=='entity-manager-close'&&n.id!=='entity-manager-refresh'){if(value){n.dataset.wasDisabled=n.disabled?'1':'0';n.disabled=true;}else if(n.dataset.wasDisabled!==undefined){n.disabled=n.dataset.wasDisabled==='1';delete n.dataset.wasDisabled;}}});}
  async function run(action,{next=selected,success='Guardado.'}={}){
   if(busy)return;setBusy(true);say('Guardando…');
-  try{const result=await action();dirty=false;selected=typeof next==='function'?next(result):next;await refresh(false);say(success);}
+  try{const result=await action();dirty=false;creatingBrand=false;selected=typeof next==='function'?next(result):next;await refresh(false);say(success);}
   catch(error){say(errorText(error));}
   finally{setBusy(false);}
  }
@@ -54,7 +54,7 @@ export function mountEntityManager({getClient,getItems,preview,openItem,errorTex
  }
  function revealAncestors(key){const seen=new Set();while(key&&!seen.has(key)){seen.add(key);const n=index.get(key);if(!n)break;expanded.add(key);key=n.parent_key;}}
  function choose(key){
-  if(busy||!index.has(key)||!guard())return;dirty=false;selected=key;tab='profile';say('');revealAncestors(key);renderTree();renderDetail();
+  if(busy||!index.has(key)||!guard())return;dirty=false;creatingBrand=false;selected=key;tab='profile';say('');revealAncestors(key);renderTree();renderDetail();
   dialog.classList.add('entity-has-selection');
  }
  function renderTree(){
@@ -89,7 +89,7 @@ export function mountEntityManager({getClient,getItems,preview,openItem,errorTex
    rows=fresh;buildIndex();if(selected&&!index.has(selected))selected=null;
    $('entity-manager-total').textContent=rows.length+' entidades principales';
    if(selected)revealAncestors(selected);
-   dialog.classList.toggle('entity-has-selection',Boolean(selected));renderTree();renderDetail();
+   dialog.classList.toggle('entity-has-selection',Boolean(selected)||creatingBrand);renderTree();renderDetail();
   }catch(error){if(seq===loadId){say(errorText(error));if(!rows.length)tree.replaceChildren(el('p','hint','No se pudieron cargar las entidades.'));}throw error;}
  }
  function group(label){const block=el('section','entity-section');block.append(el('h3','',label));return block;}
@@ -120,6 +120,17 @@ export function mountEntityManager({getClient,getItems,preview,openItem,errorTex
   form.onsubmit=e=>{e.preventDefault();void run(async()=>{await materialize([n.entity_key]);const payload={entity_key:n.entity_key,preferred_name:name.value.trim(),historical_date:date.value.trim(),description:description.value.trim(),notes:notes.value.trim(),updated_at:new Date().toISOString()};const saved=data(await client().from('inventory_entity_profiles').upsert(payload,{onConflict:'entity_key'}).select('entity_key'));if(saved?.length!==1)throw Error('No se confirmó el guardado.');});};
   body.append(form);
   const hierarchy=group('Jerarquía');
+  if(n.kind==='brand'||n.kind==='family'){
+   const row=el('div','entity-fields'),model=input('','Nombre del nuevo modelo');model.maxLength=120;
+   const categories=['Máquina de escribir','Otros tipos de máquinas','Mobiliario','Otros objetos de oficina','Cámara fotográfica','Equipo o accesorio fotográfico'];
+   const category=select(categories.map(v=>[v,v]),categories[0]);category.setAttribute('aria-label','Tipo de material del modelo');
+   const add=button('Crear modelo',()=>{if(!model.value.trim()||!guard())return;void run(()=>rpc('create_inventory_entity_identity',{p_kind:'model',p_name:model.value.trim(),p_parent:n.entity_key,p_category:category.value}),{next:k=>k,success:'Modelo creado.'});});
+   const inline=el('div','entity-inline');inline.append(model,category,add);row.append(inline);hierarchy.append(row);
+  }
+  if(n.kind==='model'&&['maquina de escribir','maquinas de escribir'].includes(normalize(categoryLabel(n)))){
+   const row=el('div','entity-inline'),version=input('','Nombre de la nueva versión');version.maxLength=120;
+   row.append(version,button('Crear versión',()=>{if(!version.value.trim()||!guard())return;void run(()=>rpc('create_inventory_entity_identity',{p_kind:'version',p_name:version.value.trim(),p_parent:n.entity_key,p_category:null}),{next:k=>k,success:'Versión creada.'});}));hierarchy.append(row);
+  }
   if(n.kind==='brand'){
    const row=el('div','entity-inline'),family=input('','Nombre de la familia');family.maxLength=160;
    const add=button('Crear familia',()=>{if(!family.value.trim()||!guard())return;void run(()=>rpc('create_inventory_entity_family',{p_brand:n.entity_key,p_name:family.value.trim()}),{next:k=>k,success:'Familia creada.'});});
@@ -190,7 +201,10 @@ export function mountEntityManager({getClient,getItems,preview,openItem,errorTex
  }
  function renderDetail(){
   const seq=++detailId,n=active();detail.replaceChildren();
-  if(!n){detail.append(el('p','hint','Elegí una marca o buscá una entidad para ver su ficha.'));return;}
+  if(!n){
+   if(creatingBrand){detail.append(el('h2','','Nueva marca'));const form=el('form','entity-fields'),name=input('','Nombre de la marca');name.required=true;name.maxLength=120;const submit=el('button','button primary','Crear marca');submit.type='submit';form.append(control('Denominación',name),submit);form.oninput=()=>{dirty=true;};form.onsubmit=e=>{e.preventDefault();if(!name.value.trim())return;void run(()=>rpc('create_inventory_entity_identity',{p_kind:'brand',p_name:name.value.trim(),p_parent:null,p_category:null}),{next:k=>k,success:'Marca creada.'});};detail.append(form);return;}
+   detail.append(el('p','hint','Elegí una marca o buscá una entidad para ver su ficha.'));return;
+  }
   detail.append(el('p','entity-path',n.label),el('h2','',n.name));
   const meta=el('div','entity-count-line');meta.append(el('span','',entityKinds[n.kind]),el('span','',categoryLabel(n)||''),el('span','',n.item_count+' ejemplares'),el('span','',(n.aliases?.length||0)+' equivalencias'));detail.append(meta);
   const tabs=el('div','entity-detail-tabs');tabs.setAttribute('role','tablist');
@@ -203,13 +217,14 @@ export function mountEntityManager({getClient,getItems,preview,openItem,errorTex
   if(tab==='relations')void renderRelations(n,body,seq);
  }
  async function open(){
-  if(dialog.open)return;selected=null;tab='profile';dirty=false;expanded=new Set();search.value='';treeLimit=40;dialog.classList.remove('entity-has-selection');tree.replaceChildren(el('p','hint','Cargando entidades…'));detail.replaceChildren();say('');dialog.showModal();
+  if(dialog.open)return;creatingBrand=false;selected=null;tab='profile';dirty=false;expanded=new Set();search.value='';treeLimit=40;dialog.classList.remove('entity-has-selection');tree.replaceChildren(el('p','hint','Cargando entidades…'));detail.replaceChildren();say('');dialog.showModal();
   try{await refresh(false);}catch{}search.focus();
  }
  function close(){if(!busy&&guard()){dirty=false;loadId++;detailId++;dialog.close();}}
  $('entity-manager-close').onclick=close;
  dialog.oncancel=e=>{e.preventDefault();close();};
- $('entity-manager-back').onclick=()=>{if(busy||!guard())return;dirty=false;selected=null;detailId++;say('');dialog.classList.remove('entity-has-selection');renderTree();renderDetail();search.focus();};
+ $('entity-manager-back').onclick=()=>{if(busy||!guard())return;dirty=false;creatingBrand=false;selected=null;detailId++;say('');dialog.classList.remove('entity-has-selection');renderTree();renderDetail();search.focus();};
+ $('entity-manager-new-brand').onclick=()=>{if(busy||!guard())return;creatingBrand=true;dirty=false;selected=null;tab='profile';say('');dialog.classList.add('entity-has-selection');renderTree();renderDetail();};
  $('entity-manager-refresh').onclick=()=>{if(!busy)void refresh().catch(()=>{});};
  search.oninput=()=>{treeLimit=40;renderTree();};
  return {open,refresh:()=>refresh().catch(()=>{})};
