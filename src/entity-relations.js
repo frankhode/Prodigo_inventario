@@ -1,9 +1,9 @@
 import { normalize } from './core.js';
-export const entityKinds={brand:'Marca',model:'Modelo',version:'Versión'};
+export const entityKinds={brand:'Marca',family:'Familia',model:'Modelo',version:'Versión'};
 export const inheritableRelations=['Relacionado con','Documenta','Analiza','Cita','Complementa','Contradice'];
 export function entityCandidates(entities,query,kind){
   const words=normalize(query).trim().split(/\s+/).filter(Boolean);
-  return entities.filter(e=>e.kind===kind&&words.every(w=>normalize(e.label).includes(w)))
+  return entities.filter(e=>e.kind===kind&&words.every(w=>normalize(e.search_text||e.label).includes(w)))
     .sort((a,b)=>a.label.localeCompare(b.label,'es'));
 }
 async function paged(make){
@@ -16,7 +16,7 @@ async function paged(make){
   }
 }
 export function readEntities(client,kind){
-  return paged(()=>client.from('inventory_entity_catalog').select('entity_key,kind,label,item_count').eq('kind',kind).order('entity_key'));
+  return paged(()=>client.from('inventory_entity_manager_catalog').select('entity_key,kind,label,item_count,search_text,original_label').eq('kind',kind).order('entity_key'));
 }
 export async function saveEntityRelations(client,selected,target,relation){
   if(!selected.size||!target?.entity_key||!inheritableRelations.includes(relation))throw Error('Elegí una entidad y una relación heredable.');
@@ -44,4 +44,8 @@ export function groupInherited(rows){
     grouped.get(key).origins.push(row);
   }
   return [...grouped.values()];
+}
+
+export function readInheritedResearch(client,id){
+  return paged(()=>client.from('inventory_inherited_research').select('text_id,entity_key,relation,code,title,label').eq('item_id',id).order('text_id').order('entity_key').order('relation'));
 }
